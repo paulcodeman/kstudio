@@ -72,39 +72,59 @@ function export_project() {
     URL.revokeObjectURL(url);
 }
 
+function prepare_project_import(data) {
+    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (!isRecord(data) || !Array.isArray(data.windows) || data.windows.length === 0) {
+        throw new Error('В файле нет окон проекта');
+    }
+    const initElements = data.initElements ?? [];
+    if (!Array.isArray(initElements) || initElements.some(name => typeof name !== 'string')) {
+        throw new Error('Неверный список имён проекта');
+    }
+    const windows = data.windows.map((record, i) => {
+        if (!isRecord(record) ||
+            (record.html != null && typeof record.html !== 'string') ||
+            (record.attrs != null && !isRecord(record.attrs)) ||
+            (record.style != null && !isRecord(record.style)) ||
+            (record.components != null && !Array.isArray(record.components))) {
+            throw new Error('Неверные данные окна ' + (i + 1));
+        }
+        const window = upgrade_window_data({...record, name: record.name || 'Window_' + (i + 1)});
+        // Check attribute names before switching the shared canvas to the incoming project.
+        for (const [name,value] of Object.entries(window.attrs)) {
+            document.createAttribute(name);
+            if (value != null && !['string','number','boolean'].includes(typeof value)) {
+                throw new Error('Неверное свойство окна ' + (i + 1));
+            }
+        }
+        return window;
+    });
+    return {windows,initElements};
+}
+
 function import_project(input) {
     const file = input.files[0];
     if (!file) return;
     const reader = new FileReader();
+    reader.onerror = function () { alert('Ошибка: не удалось прочитать файл проекта'); };
     reader.onload = function (e) {
-        let data;
+        let project;
         try {
-            data = JSON.parse(e.target.result);
+            project = prepare_project_import(JSON.parse(e.target.result));
         } catch (err) {
-            alert('Ошибка: неверный формат файла');
+            alert('Ошибка: неверный формат файла проекта');
             return;
         }
-        if (!data.windows || !data.windows.length) {
-            alert('Ошибка: файл не содержит данных проекта');
-            return;
-        }
-        S.count_stack = 0;
-        S.current_win_index = 0;
-        S.GLOBAL_INIT_ELEMENT = data.initElements || [];
-        S.GLOBAL_INIT_COUNT = S.GLOBAL_INIT_ELEMENT.length;
-        S.window_data = {};
-        S.window_stack = [];
-        for (let i = 0; i < data.windows.length; i++) {
-            S.window_data[i] = data.windows[i];
-            if (typeof S.window_data[i] === 'object' && !S.window_data[i].attrs) {
-                if (!S.window_data[i].name) S.window_data[i].name = 'Window_' + (i + 1);
-                S.window_data[i] = upgrade_window_data(S.window_data[i]);
-            }
-            S.window_stack[i] = null;
-            S.count_stack++;
-        }
+        // Only replace the open project once all incoming records have been checked.
+        S.count_stack = project.windows.length;
         S.current_win_index = -1;
+        S.GLOBAL_INIT_ELEMENT = project.initElements;
+        S.GLOBAL_INIT_COUNT = project.initElements.length;
+        S.window_data = Object.fromEntries(project.windows.entries());
+        S.window_stack = project.windows.map(() => null);
         switch_window(0);
+        S.undo_stack = [];
+        S.redo_stack = [];
         S.select_element = null;
         render_props(S.win);
         update_component_tree();
