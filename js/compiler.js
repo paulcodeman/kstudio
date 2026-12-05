@@ -46,8 +46,17 @@ function rgbToHex(rgb) {
 function applyWindowData(data) {
     if (!data) return;
     S.addwinelm.innerHTML = data.html || '';
-    for (const key in data.attrs) {
-        if (data.attrs[key]) S.win.setAttribute(key, data.attrs[key]);
+    const attrs = data.attrs || {};
+    // The generator reuses one DOM element for all project windows.
+    // Replace saved metadata rather than inheriting the last window's events.
+    for (const {name} of Array.from(S.win.attributes)) {
+        if ((name.startsWith('data-') || name === 'data_list_event') &&
+            !Object.hasOwn(attrs, name)) {
+            S.win.removeAttribute(name);
+        }
+    }
+    for (const key in attrs) {
+        if (attrs[key]) S.win.setAttribute(key, attrs[key]);
         else S.win.removeAttribute(key);
     }
     const s = data.style || {};
