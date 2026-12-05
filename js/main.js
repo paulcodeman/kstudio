@@ -341,13 +341,29 @@ function setupGlobalListeners() {
         });
     }
 
+    // Let focused controls keep native editing and selection shortcuts.
+    function skipEditorShortcut(event) {
+        const target = event.target;
+        return event.defaultPrevented || event.isComposing ||
+            (target instanceof HTMLElement &&
+                (target.isContentEditable || target.closest('input, textarea, select')));
+    }
+
     document.addEventListener('keydown', function (e) {
+        if (skipEditorShortcut(e)) {
+            S.cmd_event_ctrl = false;
+            return;
+        }
         const ev = window.event || e;
         if (ev.ctrlKey) S.cmd_event_ctrl = true;
         else if (ev.keyCode === 46) delete_select_element();
     });
 
     document.addEventListener('keyup', function (e) {
+        if (skipEditorShortcut(e)) {
+            S.cmd_event_ctrl = false;
+            return;
+        }
         const ev = window.event || e;
         if (S.cmd_event_ctrl) {
             if (ev.keyCode === 67) {
