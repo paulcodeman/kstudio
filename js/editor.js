@@ -598,7 +598,11 @@ function past_gui_window(win, name_type) {
     element.style.top = Math.round((ev.offsetY || 0) / S.grid_distance) * S.grid_distance + 'px';
 
     if (S.count_element_add[name_type] === undefined) S.count_element_add[name_type] = 0;
-    const name = name_type + '_' + (++S.count_element_add[name_type]);
+    let name;
+    // The session counter may lag behind imported or pasted components.
+    do {
+        name = name_type + '_' + (++S.count_element_add[name_type]);
+    } while (is_name_taken(name));
     element.setAttribute('data-name', name);
     element.onmousedown = func_define_select;
     if (S.cmd_sensor) element.ontouchstart = element.onmousedown;
@@ -1114,7 +1118,12 @@ function paste_element() {
                 }
             }
         });
-        el.setAttribute('data-name', baseName + '_' + (maxNum + 1));
+        let name;
+        // A handler name must be unique across the whole project.
+        do {
+            name = baseName + '_' + (++maxNum);
+        } while (is_name_taken(name));
+        el.setAttribute('data-name', name);
 
         const left = parseInt(src.style.left) || 0;
         const top = parseInt(src.style.top) || 0;
