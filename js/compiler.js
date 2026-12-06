@@ -81,6 +81,12 @@ function collectEvents(element, componentName) {
     return events;
 }
 
+// C-- uses \l for LF alone; \n would emit CR+LF.
+function cmmStringLiteral(value) {
+    const escapes = {'"': '\\"', '\\': '\\\\', '\r': '\\r', '\n': '\\l', '\t': '\\t'};
+    return '"' + value.replace(/["\\\r\n\t]/g, ch => escapes[ch]) + '"';
+}
+
 function generateDrawCode(element, componentName, btnId) {
     const componentDef = get_component_def(element);
     if (!componentDef || componentDef.system) return '';
@@ -89,16 +95,16 @@ function generateDrawCode(element, componentName, btnId) {
     const y = parseInt(element.offsetTop) || 0;
     const w = parseInt(element.offsetWidth) || 50;
     const h = parseInt(element.offsetHeight) || 25;
-    const caption = element.innerText || '';
+    const caption = element.getAttribute('data-caption') ?? (element.innerText || '');
     const bgColor = element.style.background || '#CCCCCC';
     const hexColor = rgbToHex(bgColor);
     const textColor = componentDef.name === 'Label' ? rgbToHex(element.style.color || '#000000') : '000000';
 
     switch (componentDef.name) {
         case 'Button':
-            return `\tDrawCaptButton(${x}, ${y}, ${w}, ${h}, ${btnId}, 0x${hexColor}, 0x${textColor}, "${caption}");\n`;
+            return `\tDrawCaptButton(${x}, ${y}, ${w}, ${h}, ${btnId}, 0x${hexColor}, 0x${textColor}, ${cmmStringLiteral(caption)});\n`;
         case 'Label':
-            return `\tWriteText(${x}, ${y}, 0x80, 0x${textColor}, "${caption}");\n`;
+            return `\tWriteText(${x}, ${y}, 0x80, 0x${textColor}, ${cmmStringLiteral(caption)});\n`;
         case 'Edit':
             return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0xFFFFFF);\n` +
                 `\tDrawRectangle3D(${x}, ${y}, ${w}, ${h}, 0xE7E7E7, 0xFFFFFF);\n`;
@@ -106,13 +112,13 @@ function generateDrawCode(element, componentName, btnId) {
             return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
         case 'GroupBox':
             let g = `\tDrawRectangle3D(${x}, ${y}, ${w}, ${h}, 0xCCCCCC, 0xFFFFFF);\n`;
-            if (caption) g += `\tWriteText(${x + 4}, ${y + 2}, 0x80, 0x000000, "${caption}");\n`;
+            if (caption) g += `\tWriteText(${x + 4}, ${y + 2}, 0x80, 0x000000, ${cmmStringLiteral(caption)});\n`;
             return g;
         case 'Panel':
             return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
         default:
             let d = `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
-            if (caption) d += `\tWriteText(${x + 2}, ${y + 2}, 0x80, 0x000000, "${caption}");\n`;
+            if (caption) d += `\tWriteText(${x + 2}, ${y + 2}, 0x80, 0x000000, ${cmmStringLiteral(caption)});\n`;
             return d;
     }
 }
@@ -261,7 +267,7 @@ function generateWindowCode(i, winData, isMain) {
         code += `\t@SetEventMask(${evMask});\n`;
         code += '\tloop() switch(WaitEvent())\n\t{\n';
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, "${caption}", 0);\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${cmmStringLiteral(caption)}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');
@@ -295,7 +301,7 @@ function generateWindowCode(i, winData, isMain) {
         code += `\t@SetEventMask(${evMask});\n`;
         code += `\tloop() switch(WaitEvent())\n\t{\n`;
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, "${caption}", 0);\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${cmmStringLiteral(caption)}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');
