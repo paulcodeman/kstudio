@@ -143,6 +143,7 @@ function generateWindowCode(i, winData, isMain) {
     let unsupported = '';
     let hasKey = false;
     let hasMouse = false;
+    let needsMouseButtons = false;
     let btnId = 99;
 
     if (winData.attrs) {
@@ -173,7 +174,8 @@ function generateWindowCode(i, winData, isMain) {
                 case 'mousedown':
                 case 'mouseup':
                     hasMouse = true;
-                    mouseCalls += `${indent}${funcName}(mouse.x, mouse.y, mouse.lkm | (mouse.pkm << 1) | (mouse.mkm << 2));\n`;
+                    needsMouseButtons = true;
+                    mouseCalls += `${indent}${funcName}(mouse.x, mouse.y, _kstudio_mouse_buttons());\n`;
                     break;
                 case 'mousewheel':
                     hasMouse = true;
@@ -208,7 +210,8 @@ function generateWindowCode(i, winData, isMain) {
             switch (ev.event) {
                 case 'click':
                     hasMouse = true;
-                    btnCalls += `\t\t\tif (_click_id == ${btnId}) ${funcName}(mouse.x, mouse.y, mouse.lkm | (mouse.pkm << 1) | (mouse.mkm << 2));\n`;
+                    needsMouseButtons = true;
+                    btnCalls += `\t\t\tif (_click_id == ${btnId}) ${funcName}(mouse.x, mouse.y, _kstudio_mouse_buttons());\n`;
                     break;
                 case 'mousemove':
                 case 'mouseenter':
@@ -219,7 +222,8 @@ function generateWindowCode(i, winData, isMain) {
                 case 'mousedown':
                 case 'mouseup':
                     hasMouse = true;
-                    mouseCalls += `${indent}${funcName}(mouse.x, mouse.y, mouse.lkm | (mouse.pkm << 1) | (mouse.mkm << 2));\n`;
+                    needsMouseButtons = true;
+                    mouseCalls += `${indent}${funcName}(mouse.x, mouse.y, _kstudio_mouse_buttons());\n`;
                     break;
                 case 'mousewheel':
                     hasMouse = true;
@@ -330,7 +334,7 @@ function generateWindowCode(i, winData, isMain) {
         code += '}\n\n';
     }
 
-    return {code, formName};
+    return {code, formName, needsMouseButtons};
 }
 
 function generateCode() {
@@ -339,6 +343,7 @@ function generateCode() {
     let allForms = '';
     let threadCalls = '';
     let result = '';
+    let needsMouseButtons = false;
 
     const windowCount = S.count_stack;
     const savedIndex = S.current_win_index;
@@ -359,6 +364,7 @@ function generateCode() {
             threadCalls += `\tdword _th_${wName} = @CreateThread(#thread_${wName}, 4096);\n`;
         }
         result += gen.code;
+        needsMouseButtons ||= gen.needsMouseButtons;
     }
 
     let header = `#define MEMSIZE 4096*10\n\n#include "gui.h"\n\nproc_info Form;\n`;
@@ -375,6 +381,23 @@ function generateCode() {
     }
 
     header += 'dword _click_id, _key_ascii, _key_scancode;\n\n';
+    // SPHINX C-- rejects grouped bit operations in a call argument.
+    if (needsMouseButtons) {
+        header += [
+            'dword _kstudio_mouse_buttons()',
+            '{',
+            '\tdword buttons;',
+            '\tbuttons = mouse.mkm;',
+            '\tbuttons <<= 1;',
+            '\tbuttons |= mouse.pkm;',
+            '\tbuttons <<= 1;',
+            '\tbuttons |= mouse.lkm;',
+            '\treturn buttons;',
+            '}',
+            '',
+            '',
+        ].join('\n');
+    }
     result = header + result;
 
     S.addwinelm.innerHTML = savedHtml;
