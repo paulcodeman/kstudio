@@ -32,10 +32,11 @@ function installKStudioSkinSelector(repaint) {
     if (!select) return;
     const defaultSkin = engine.getDefaultSkin();
     kstudioTheme = defaultSkin;
-    catalog.forEach((item, index) => select.add(new Option(item.name, String(index))));
+    const byId = new Map(catalog.map((item, index) => [item.id || String(index), item]));
+    byId.forEach((item, id) => select.add(new Option(item.name, id)));
     select.parentElement.hidden = false;
     select.addEventListener('change', () => {
-        const item = select.value === '' ? null : catalog[Number(select.value)];
+        const item = select.value === '' ? null : byId.get(select.value);
         try {
             kstudioTheme = item ? engine.parseSkinBuffer(
                 Uint8Array.from(atob(item.base64), ch => ch.charCodeAt(0)), item.name + '.skn') : defaultSkin;
