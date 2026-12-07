@@ -263,11 +263,11 @@ function setupToolbar() {
     const paletteViewBtn = document.getElementById('palette-view-btn');
     const btnCloseViewer = document.getElementById('btn-close-viewer');
 
-    if (document.documentElement.dataset.static === 'true') {
+    if (document.documentElement.dataset.browserCompiler !== 'true') {
         for (const button of [btnRun, btnBuild]) {
             if (!button) continue;
             button.disabled = true;
-            button.title = 'C-- compilation requires a local KStudio PHP server.';
+            button.title = 'Open KStudio on the emulator site to compile C--.';
         }
         document.getElementById('status-compiler').textContent = 'Static demo: export C-- or run a compiled .kex';
     }
@@ -276,6 +276,7 @@ function setupToolbar() {
     const emulatorButton = document.getElementById('btn-emulator');
     emulatorButton.onclick = () => {
         if (emulatorDialog.open) return;
+        document.getElementById('emulator-build-status').hidden = true;
         const frame = document.createElement('iframe');
         frame.title = 'KolibriOS Web Emulator';
         frame.setAttribute('sandbox', 'allow-scripts');

@@ -378,9 +378,81 @@ function generateCode() {
 }
 
 function compile(mode) {
-    const code = generateCode();
-    if (mode === 1) sendToCompiler(code);
-    if (mode === 2) downloadExecutable(code);
+    const dialog = document.getElementById('emulator-dialog');
+    const host = document.getElementById('emulator-host');
+    if (document.documentElement.dataset.browserCompiler !== 'true' || dialog.open) return;
+    const url = new URL(document.getElementById('open-full-emulator').href);
+    if (url.origin !== location.origin) {
+        set_text_stat_bar('C-- compiler must be on the same site.');
+        return;
+    }
+    const source = generateCode();
+    if (!source || new TextEncoder().encode(source).length > 128 * 1024) {
+        set_text_stat_bar('C-- source must be 1–128 KiB.');
+        return;
+    }
+    const id = crypto.randomUUID();
+    const run = mode === 1;
+    const modalStatus = document.getElementById('emulator-build-status');
+    const show = message => {
+        modalStatus.hidden = !message;
+        modalStatus.textContent = message;
+        if (message) set_text_stat_bar(message);
+    };
+    url.searchParams.set('kstudio-build', 'cmm');
+    const frame = document.createElement('iframe');
+    frame.title = 'KolibriOS Web Emulator';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.referrerPolicy = 'no-referrer';
+    frame.src = url.href;
+
+    const clean = () => {
+        clearTimeout(timer);
+        removeEventListener('message', onResult);
+        dialog.removeEventListener('close', clean);
+    };
+    const onResult = event => {
+        if (event.source !== frame.contentWindow || event.origin !== 'null') return;
+        const data = event.data;
+        if (data?.type !== 'kstudio-cmm-result' || data.id !== id) return;
+        clean();
+        if (data.ok !== true) {
+            show('C-- error: ' + String(data.error || 'Build failed').slice(0, 2048));
+            return;
+        }
+        if (run) {
+            show('');
+            set_text_stat_bar('C-- build complete. Running app.kex.');
+            return;
+        }
+        if (!(data.buffer instanceof ArrayBuffer) || !data.buffer.byteLength || data.buffer.byteLength > 4 * 1024 * 1024) {
+            show('C-- returned an invalid file.');
+            return;
+        }
+        const blobUrl = URL.createObjectURL(new Blob([data.buffer], { type: 'application/octet-stream' }));
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = 'app.kex';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+        set_text_stat_bar('C-- build complete: app.kex');
+        dialog.close();
+    };
+    const timer = setTimeout(() => {
+        clean();
+        dialog.close();
+        set_text_stat_bar('C-- build timed out.');
+    }, 50000);
+    addEventListener('message', onResult);
+    dialog.addEventListener('close', clean, { once: true });
+    frame.addEventListener('load', () => {
+        frame.contentWindow.postMessage({ type: 'kstudio-cmm-request', id, source, run }, '*');
+    }, { once: true });
+    show('Compiling C-- locally…');
+    host.replaceChildren(frame);
+    dialog.showModal();
 }
 
 function showGeneratedCode() {
@@ -393,61 +465,3 @@ function closeCodeViewer() {
     document.getElementById('code-viewer').style.display = 'none';
 }
 
-function sendToCompiler(code) {
-    set_text_stat_bar('Compiling...');
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api/compile.php', true);
-    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    xhr.onreadystatechange = () => {
-        if (xhr.readyState === 4) {
-            try {
-                const result = JSON.parse(xhr.responseText);
-                if (result.status === 'ok') {
-                    set_text_stat_bar('Compilation successful!');
-                } else {
-                    set_text_stat_bar('Compilation error');
-                    alert('Compilation error:\n' + (result.output || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Compilation error:\n' + xhr.responseText);
-                set_text_stat_bar('Compilation error');
-            }
-        }
-    };
-    xhr.send('CODE=' + encodeURIComponent(code) + '&MODE=run&NAME=app');
-}
-
-function downloadExecutable(code) {
-    set_text_stat_bar('Compiling...');
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api/save.php', true);
-    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    xhr.onreadystatechange = () => {
-        if (xhr.readyState === 4) {
-            const xhr2 = new XMLHttpRequest();
-            xhr2.open('POST', 'api/compile.php', true);
-            xhr2.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-            xhr2.responseType = 'blob';
-            xhr2.onreadystatechange = () => {
-                if (xhr2.readyState === 4) {
-                    if (xhr2.status === 200) {
-                        const blob = xhr2.response;
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = 'app.kex';
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                        set_text_stat_bar('Done: app.kex');
-                    } else {
-                        set_text_stat_bar('Compilation error');
-                    }
-                }
-            };
-            xhr2.send('CODE=' + encodeURIComponent(code) + '&MODE=download&NAME=app');
-        }
-    };
-    xhr.send('CODE=' + encodeURIComponent(code) + '&NAME=app');
-}

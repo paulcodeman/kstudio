@@ -77,15 +77,6 @@
     </div>
     <div aria-hidden="true" class="toolbar-sep"></div>
     <div class="toolbar-group">
-        <label aria-label="Compiler" class="tool-label" for="compiler-selector">
-            <i class="fa-solid fa-gear"></i> Compiler:
-        </label>
-        <select aria-label="Compiler path" class="tool-select" id="compiler-selector">
-            <option value="C:\cmm">C:\cmm (c--.exe)</option>
-        </select>
-    </div>
-    <div aria-hidden="true" class="toolbar-sep"></div>
-    <div class="toolbar-group">
         <label aria-label="Language" class="tool-label" for="lang-selector">
             Lang:
         </label>
@@ -178,7 +169,7 @@
 </main>
 
 <footer aria-live="polite" class="status-bar" id="status-bar" role="status">
-    <span id="status-compiler">Compiler: C:\cmm\c--.exe</span>
+    <span id="status-compiler">Compiler: native C-- (browser)</span>
     <span id="status-os">OS: KolibriOS</span>
 </footer>
 
@@ -215,7 +206,8 @@
         <form method="dialog"><button class="btn" autofocus>Close</button></form>
     </div>
     <p>Open a compiled .kex file in the emulator below. The file stays in your browser.</p>
-    <div id="emulator-host"></div>
+    <p id="emulator-build-status" role="status" hidden></p>
+        <div id="emulator-host"></div>
 </dialog>
 
 <template id="event-menu-item-template">
