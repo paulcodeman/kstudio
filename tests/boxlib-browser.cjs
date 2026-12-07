@@ -38,6 +38,12 @@ const path = require('node:path');
  await add('ScrollBar',195,36);
  await p.locator('#prop_data-orientation').selectOption('vertical');
  await p.locator('#prop_data-value').fill('40');
+ await add('Edit',24,145);
+ await p.locator('#prop_data-caption').fill('ABCDEFGHIJKL');
+ await p.locator('#prop_width').fill('40');
+ await add('Edit',88,145);
+ await p.locator('#prop_data-caption').fill('ПриветКолибри');
+ await p.locator('#prop_width').fill('40');
  await add('RadioGroup',210,157);
  await p.locator('#prop_data-options').fill('Первый | Второй | Третий');
  await p.locator('#prop_data-value').fill('1');
@@ -116,7 +122,7 @@ const path = require('node:path');
    const target=design.getContext('2d');target.fillStyle='#fff';target.fillRect(0,0,design.width,design.height);
    target.drawImage(overlay,0,0);
    const components=[['checkbox',24,24,66,15],['checked',108,24,42,15],['edit',24,56,141,15],['progress',24,88,132,16],
-     ['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
+     ['long Latin edit',24,144,41,15],['long Cyrillic edit',88,144,41,15],['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
    return components.map(([name,x,y,w,h])=>{
      const guest=source.getImageData(origin[0]+x,origin[1]+y,w,h).data;
      const editor=target.getImageData(x,y,w,h).data;

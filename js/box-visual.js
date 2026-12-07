@@ -83,7 +83,10 @@ function paintBoxWidget(ctx, m) {
         // BoxLib uses inclusive line endpoints: logical width + 1 pixels.
         rect(x, y, w + 1, h, v.editBorder);
         rect(x + 1, y + 1, w - 1, h - 2, v.white);
-        text(x + 2, y + 3, Array.from(m.caption).slice(0, Math.floor((w - 4) / 6)).join(''));
+        // The generator places the caret at the end of prefilled text.
+        // BoxLib scrolls to that caret on the first paint, even before focus.
+        const cells = Math.floor((w - 4) / 6);
+        text(x + 2, y + 3, Array.from(m.caption).slice(-cells).join(''));
     } else if (m.type === 'CheckBox') {
         const side = v.checkSize;
         rect(x, y, side, side, v.frame);
