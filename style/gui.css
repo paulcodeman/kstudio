@@ -20,11 +20,12 @@
 
 .gui-shape {
     position: absolute;
-    min-width: 40px;
-    min-height: 40px;
-    border: 1px solid var(--color-border-light, #3a3a52);
-    border-radius: 3px;
-    background: var(--color-surface-alt, #32324a);
+    box-sizing: border-box;
+    width: 40px;
+    height: 40px;
+    min-width: 1px;
+    min-height: 1px;
+    background: #ccc;
     cursor: move;
 }
 

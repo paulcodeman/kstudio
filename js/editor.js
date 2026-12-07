@@ -52,7 +52,8 @@ function refresh_prop_input(key, val) {
 
 function RrefreshPOS(o) {
     const tmp = parseInt(o.offsetWidth);
-    refresh_prop_input('width', get_component_def(o)?.native ? tmp : tmp - 2);
+    const def = get_component_def(o);
+    refresh_prop_input('width', def?.native || def?.name === 'Shape' ? tmp : tmp - 2);
     refresh_prop_input('left', o.offsetLeft);
     const r = o.getBoundingClientRect();
     S.r_size.style.left = (r.left + r.width - S.r_size.offsetWidth / 2) + 'px';
@@ -61,7 +62,7 @@ function RrefreshPOS(o) {
 
 function TrefreshPOS(o) {
     const tmp = parseInt(o.offsetHeight);
-    refresh_prop_input('height', tmp - 2);
+    refresh_prop_input('height', get_component_def(o)?.name === 'Shape' ? tmp : tmp - 2);
     refresh_prop_input('top', o.offsetTop);
     const r = o.getBoundingClientRect();
     S.t_size.style.left = (r.left + r.width / 2 - S.t_size.offsetWidth / 2) + 'px';
@@ -359,11 +360,18 @@ function get_props_for_element(el) {
 
 function get_prop_value(el, prop) {
     if (prop.key === 'color') {
+        if (get_component_def(el)?.name === 'Shape') return getComputedStyle(el).backgroundColor;
         if ((el.className === 'gui-label' || el.className === 'label_element_gui') && el.style.color) return el.style.color;
         return el.style.background || '#ffffff';
     }
     let val = '';
-    if (prop.target === 'attr') val = el.getAttribute(prop.key) || '';
+    if (prop.target === 'attr') {
+        val = el.getAttribute(prop.key);
+        if (val === null && prop.key === 'data-caption' && get_component_def(el)?.defaultText) {
+            val = el.textContent;
+        }
+        val ??= '';
+    }
     else if (prop.target === 'style') {
         val = el.style[prop.key] || '';
         if (!val) {
@@ -575,6 +583,7 @@ function apply_prop(input) {
 
     if (target === 'attr') {
         el.setAttribute(key, val);
+        if (key === 'data-caption' && isComponent && get_component_def(el)?.defaultText) el.textContent = val;
         if (key === 'data-orientation' && get_component_def(el)?.name === 'ScrollBar') {
             el.style.width = '';
             el.style.height = '';
@@ -599,14 +608,8 @@ function apply_prop(input) {
 }
 
 function past_gui_window(win, name_type) {
-    let comp;
-    for (let ci = 0; ci < COMPONENTS.length; ci++) {
-        if (COMPONENTS[ci].name === name_type) {
-            comp = COMPONENTS[ci];
-            break;
-        }
-    }
-    if (!comp) return;
+    const comp = getComponentDef(name_type);
+    if (!hasRunnableComponent(comp)) return;
 
     let element;
     if (comp.system) {
@@ -626,8 +629,8 @@ function past_gui_window(win, name_type) {
     if (S.count_element_add[name_type] === undefined) S.count_element_add[name_type] = 0;
     const name = name_type + '_' + (++S.count_element_add[name_type]);
     element.setAttribute('data-name', name);
+    element.setAttribute('data-component-type', comp.name);
     if (comp.native) {
-        element.setAttribute('data-component-type', comp.name);
         for (const [key, value] of Object.entries(comp.attrs)) element.setAttribute(key, value);
         size_native_hit_target(element, comp);
     }
@@ -648,7 +651,8 @@ function past_gui_window(win, name_type) {
         nameDiv.innerText = name;
         element.appendChild(nameDiv);
     } else if (comp.defaultText) {
-        element.innerText = comp.defaultText;
+        element.setAttribute('data-caption', comp.defaultText);
+        element.textContent = comp.defaultText;
     }
 
     push_undo_state();
@@ -726,25 +730,26 @@ function render_palette() {
     const container = getID('properties-panel');
     if (!container) return;
     container.innerHTML = '';
-    for (let i = 0; i < COMPONENTS.length; i++) {
-        if (i === 0 || COMPONENTS[i].group !== COMPONENTS[i - 1].group) {
+    const available = COMPONENTS.filter(hasRunnableComponent);
+    for (const [i, component] of available.entries()) {
+        if (i === 0 || component.group !== available[i - 1].group) {
             const title = createELM('div');
             title.className = 'title';
-            title.innerText = COMPONENTS[i].group;
+            title.innerText = component.group;
             container.appendChild(title);
         }
         const el = createELM('div');
         el.className = 'element';
-        el.setAttribute('data-name', COMPONENTS[i].name);
+        el.setAttribute('data-name', component.name);
         el.onclick = function () {
             select_element_menu(this);
             return false;
         };
         const img = createELM('img');
-        img.src = COMPONENTS[i].icon;
+        img.src = component.icon;
         el.appendChild(img);
         const span = createELM('span');
-        span.innerText = COMPONENTS[i].caption;
+        span.innerText = component.caption;
         el.appendChild(span);
         container.appendChild(el);
     }

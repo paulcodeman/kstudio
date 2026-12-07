@@ -15,6 +15,21 @@ const path = require('node:path');
  await p.locator('#btn-code').click();
  assert.doesNotMatch(await p.locator('#view-code-text').inputValue(),/box_lib/);
  await p.locator('#btn-close-viewer').click();
+ const palette=p.locator('#properties-panel .element[data-name]');
+ const available=['Button','Label','Edit','CheckBox','RadioGroup','Shape','ProgressBar','ScrollBar'];
+ const paletteNames=()=>palette.evaluateAll(items=>items.map(e=>e.getAttribute('data-name')));
+ assert.deepEqual(await paletteNames(),available);
+ assert.deepEqual(await p.locator('#properties-panel .title').allTextContents(),['Standard','Misc']);
+ await p.locator('#palette-view-btn').click();
+ assert.deepEqual(await paletteNames(),available);
+ const oldProject=await p.evaluate(()=>{
+   const data=JSON.parse(get_project_json());
+   data.windows[0].html='<div data-name="Memo_1" data-caption="Keep this note" style="position:absolute;left:0;top:0;width:288px"></div>';
+   return JSON.stringify(data);
+ });
+ await p.locator('#import-input').setInputFiles({name:'legacy.kcm',mimeType:'application/json',buffer:Buffer.from(oldProject)});
+ await p.locator('#window-canvas [data-name="Memo_1"]').waitFor({state:'attached'});
+
  await p.locator('#window-canvas').click({position:{x:200,y:160}});
  await p.locator('#prop_data-caption').fill('BoxLib runtime');
  const add=async(name,x,y)=>{
@@ -38,10 +53,30 @@ const path = require('node:path');
  await add('ScrollBar',195,36);
  await p.locator('#prop_data-orientation').selectOption('vertical');
  await p.locator('#prop_data-value').fill('40');
+ await add('Shape',100,154);
+ assert.equal(await p.locator('#prop_width').inputValue(),'40');
+ assert.equal(await p.locator('#prop_height').inputValue(),'40');
+ assert.equal(await p.locator('#prop_color_hex').inputValue(),'#CCCCCC');
+ await add('Shape',24,170);
+ await p.locator('#prop_width').fill('64');
+ await p.locator('#prop_height').fill('28');
+ await p.locator('#prop_color_color').fill('#186ba4');
+ await add('Edit',24,145);
+ await p.locator('#prop_data-caption').fill('ABCDEFGHIJKL');
+ await p.locator('#prop_width').fill('40');
+ await add('Edit',160,145);
+ await p.locator('#prop_data-caption').fill('ПриветКолибри');
+ await p.locator('#prop_width').fill('40');
+ await add('Button',218,52);
+ await p.locator('#prop_data-caption').fill('Run "A"');
+ await p.locator('#prop_data-name').fill('StartAction');
+ await add('Label',216,101);
+ await p.locator('#prop_data-caption').fill('Готово: тест');
  await add('RadioGroup',210,157);
  await p.locator('#prop_data-options').fill('Первый | Второй | Третий');
  await p.locator('#prop_data-value').fill('1');
  await p.evaluate(()=>{
+   document.querySelector('[data-name="StartAction"]').setAttribute('data-event-click',encodeURIComponent('ks_ProgressBar_1.value = 49;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
    document.querySelector('[data-name="Toggle"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 83;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
    document.querySelector('[data-name="Edit_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 21;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
    document.querySelector('[data-name="RadioGroup_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = ks_RadioGroup_1_choice * 10;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
@@ -52,18 +87,39 @@ const path = require('node:path');
  await p.locator('#btn-code').click();
  const code=await p.locator('#view-code-text').inputValue();
  fs.writeFileSync(path.join(tmp,'generated.c'),code);
+ assert.match(code,/Memo: not implemented; omitted from this build/);
+ assert.doesNotMatch(code,/DrawBar\(0, 0, 288, 25/);
+ assert.match(code,/DrawBar\(104, 152, 40, 40, 0xCCCCCC/);
+ assert.match(code,/DrawBar\(24, 168, 64, 28, 0x186BA4/);
  assert.match(code,/ks_box_check ks_Toggle/);
+ assert.ok(code.includes('Run \\"A\\"'));
+ assert.match(code,/WriteText\([^\n]+"Готово: тест"/);
+ assert.match(code,/StartAction_click\(/);
  assert.match(code,/ks_progressbar_draw stdcall/);
  await p.locator('#btn-close-viewer').click();
  const project=p.waitForEvent('download');
  await p.locator('#btn-export').click();
- await (await project).saveAs(path.join(tmp,'native.kcm'));
+ const projectFile=path.join(tmp,'native.kcm');
+ await (await project).saveAs(projectFile);
+ const exported=JSON.parse(fs.readFileSync(projectFile,'utf8'));
+ assert.match(exported.windows[0].html,/data-name="Memo_1" data-caption="Keep this note"/);
  await p.reload();
  await p.locator('#import-input').setInputFiles(path.join(tmp,'native.kcm'));
  await p.locator('#window-canvas [data-name="Toggle"][data-component-type="CheckBox"]').waitFor();
  await p.locator('#btn-code').click();
  assert.equal(await p.locator('#view-code-text').inputValue(),code);
  await p.locator('#btn-close-viewer').click();
+ const shapeCapture=[];
+ for(const name of ['Shape_1','Shape_2']){
+   const child=p.locator('#window-canvas [data-name="'+name+'"]');
+   const measured=await child.evaluate(e=>{
+     const cs=getComputedStyle(e);
+     return {rect:[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight],color:cs.backgroundColor,
+       edges:[cs.borderTopWidth,cs.borderRightWidth,cs.borderBottomWidth,cs.borderLeftWidth,cs.borderRadius,cs.backgroundImage]};
+   });
+   assert.deepEqual(measured.edges,['0px','0px','0px','0px','0px','none']);
+   shapeCapture.push([name,...measured.rect,measured.color]);
+ }
  const dialog=p.locator('#emulator-dialog');
  const downloaded=p.waitForEvent('download',{timeout:45000}).then(d=>({d}),()=>({}));
  await p.locator('#btn-build').click();
@@ -73,6 +129,7 @@ const path = require('node:path');
  const out=path.join(tmp,'native-controls.kex');await result.d.saveAs(out);
  const bytes=fs.readFileSync(out);assert.equal(bytes.subarray(0,8).toString(),'MENUET01');
  await p.locator('#btn-run').click();
+ assert.match(await dialog.locator('#emulator-build-warning').innerText(),/Not included in this build: Memo/);
  const f=p.frameLocator('#emulator-host iframe');
  await f.locator('#runBtn').waitFor();
  const runtime=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-build')==='cmm');
@@ -99,37 +156,46 @@ const path = require('node:path');
  });
  // Compare the design canvas against the guest's framebuffer, excluding its
  // window chrome. The editor overlay itself is transparent above the grid.
- const png=(await canvas.screenshot({animations:'disabled'})).toString('base64');
- const origin=await runtime.evaluate(()=>{
+ const guest=await runtime.evaluate(()=>{
    const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;
-   return [e.windowClientOffsetX,e.windowClientOffsetY];
+   const {x,y}=e.applyWindowOffset(0,0);
+   const {width,height,buffer8}=e.surface;
+   let raw='';
+   for(let i=0;i<buffer8.length;i+=8192) raw+=String.fromCharCode(...buffer8.subarray(i,i+8192));
+   return {x,y,width,height,rgba:btoa(raw)};
  });
- const differences=await p.evaluate(async ({png,origin})=>{
-   const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'}));
+ const differences=await p.evaluate(async ({guest,shapeCapture})=>{
    const native=document.createElement('canvas');
-   native.width=bitmap.width; native.height=bitmap.height;
-   const source=native.getContext('2d'); source.drawImage(bitmap,0,0);
+   native.width=guest.width; native.height=guest.height;
+   const source=native.getContext('2d');
+   source.putImageData(new ImageData(Uint8ClampedArray.from(atob(guest.rgba),c=>c.charCodeAt(0)),guest.width,guest.height),0,0);
    const overlay=document.querySelector('#boxlib-preview');
    if (!globalThis.KosEmu?.gfx?.kolibriText || !overlay) throw new Error('Shared font or native preview missing');
    const design=document.createElement('canvas');
    design.width=overlay.width; design.height=overlay.height;
    const target=design.getContext('2d');target.fillStyle='#fff';target.fillRect(0,0,design.width,design.height);
    target.drawImage(overlay,0,0);
-   const components=[['checkbox',24,24,66,15],['checked',108,24,42,15],['edit',24,56,141,15],['progress',24,88,132,16],
-     ['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
+   const shapeRegions=[];
+   for(const [name,x,y,w,h,color] of shapeCapture){
+     target.fillStyle=color;
+     target.fillRect(x,y,w,h);
+     shapeRegions.push([name,x,y,w,h]);
+   }
+   const components=[['legacy Memo strip',4,4,180,16],...shapeRegions,['checkbox',24,24,66,15],['checked',108,24,42,15],['edit',24,56,141,15],['progress',24,88,132,16],
+     ['long Latin edit',24,144,41,15],['long Cyrillic edit',160,144,41,15],['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
    return components.map(([name,x,y,w,h])=>{
-     const guest=source.getImageData(origin[0]+x,origin[1]+y,w,h).data;
+     const rendered=source.getImageData(guest.x+x,guest.y+y,w,h).data;
      const editor=target.getImageData(x,y,w,h).data;
      let count=0; const examples=[];
-     for(let i=0;i<guest.length;i+=4){
-       if(guest[i]!==editor[i]||guest[i+1]!==editor[i+1]||guest[i+2]!==editor[i+2]){
+     for(let i=0;i<rendered.length;i+=4){
+       if(rendered[i]!==editor[i]||rendered[i+1]!==editor[i+1]||rendered[i+2]!==editor[i+2]){
          count++;
-         if(examples.length<5)examples.push([x+(i/4)%w,y+Math.floor(i/4/w),...editor.slice(i,i+3),...guest.slice(i,i+3)]);
+         if(examples.length<5)examples.push([x+(i/4)%w,y+Math.floor(i/4/w),...editor.slice(i,i+3),...rendered.slice(i,i+3)]);
        }
      }
      return {name,count,examples};
    });
- },{png,origin});
+ },{guest,shapeCapture});
  assert.deepEqual(differences.filter(e=>e.count),[],JSON.stringify(differences));
  console.log('Pixel-perfect match against the guest:',differences.map(x=>x.name).join(', '));
 
@@ -152,6 +218,9 @@ const path = require('node:path');
  await canvas.click({position:{x:217,y:202}});
  await runtime.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===20,coords,{timeout:3500});
  console.log('Second option selected; change handler received choice 2.');
+ await canvas.click({position:{x:242,y:91}});
+ await runtime.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===49,coords,{timeout:3500});
+ console.log('Renamed button with custom caption dispatched its Click handler.');
  await p.getByRole('button',{name:'Close',exact:true}).click();
 
  await p.locator('#btn-emulator').click();

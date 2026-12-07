@@ -278,6 +278,7 @@ function setupToolbar() {
     emulatorButton.onclick = () => {
         if (emulatorDialog.open) return;
         document.getElementById('emulator-build-status').hidden = true;
+        document.getElementById('emulator-build-warning').hidden = true;
         const frame = document.createElement('iframe');
         frame.title = 'KolibriOS Web Emulator';
         frame.setAttribute('sandbox', 'allow-scripts');

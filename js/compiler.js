@@ -89,31 +89,21 @@ function generateDrawCode(element, componentName, btnId) {
     const y = parseInt(element.offsetTop) || 0;
     const w = parseInt(element.offsetWidth) || 50;
     const h = parseInt(element.offsetHeight) || 25;
-    const caption = element.innerText || '';
-    const bgColor = element.style.background || '#CCCCCC';
+    const caption = boxString(boxSingleLine(element.getAttribute('data-caption') ?? element.textContent ?? ''));
+    const bgColor = componentDef.name === 'Shape' ? getComputedStyle(element).backgroundColor :
+        element.style.background || '#CCCCCC';
     const hexColor = rgbToHex(bgColor);
     const textColor = componentDef.name === 'Label' ? rgbToHex(element.style.color || '#000000') : '000000';
 
     switch (componentDef.name) {
         case 'Button':
-            return `\tDrawCaptButton(${x}, ${y}, ${w}, ${h}, ${btnId}, 0x${hexColor}, 0x${textColor}, "${caption}");\n`;
+            return `\tDrawCaptButton(${x}, ${y}, ${w}, ${h}, ${btnId}, 0x${hexColor}, 0x${textColor}, ${caption});\n`;
         case 'Label':
-            return `\tWriteText(${x}, ${y}, 0x80, 0x${textColor}, "${caption}");\n`;
-        case 'Edit':
-            return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0xFFFFFF);\n` +
-                `\tDrawRectangle3D(${x}, ${y}, ${w}, ${h}, 0xE7E7E7, 0xFFFFFF);\n`;
+            return `\tWriteText(${x}, ${y}, 0x80, 0x${textColor}, ${caption});\n`;
         case 'Shape':
             return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
-        case 'GroupBox':
-            let g = `\tDrawRectangle3D(${x}, ${y}, ${w}, ${h}, 0xCCCCCC, 0xFFFFFF);\n`;
-            if (caption) g += `\tWriteText(${x + 4}, ${y + 2}, 0x80, 0x000000, "${caption}");\n`;
-            return g;
-        case 'Panel':
-            return `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
         default:
-            let d = `\tDrawBar(${x}, ${y}, ${w}, ${h}, 0x${hexColor});\n`;
-            if (caption) d += `\tWriteText(${x + 2}, ${y + 2}, 0x80, 0x000000, "${caption}");\n`;
-            return d;
+            return '';
     }
 }
 
@@ -250,12 +240,13 @@ void ks_box_load()
     return code + '\tks_box_missing = 0;\n}\n\n';
 }
 
-function generateWindowCode(i, winData, isMain, box) {
+function generateWindowCode(i, winData, isMain, box, omitted) {
     const wName = win_name(winData) || 'Window_' + (i + 1);
     const s = winData.style || {};
     const winW = parseInt(s.width || '300') - 2;
     const winH = parseInt(s.height || '230') - 2;
-    const caption = winData.attrs ? (winData.attrs['data-caption'] || '') : (winData.caption || '');
+    const caption = boxString(boxSingleLine(winData.attrs
+        ? (winData.attrs['data-caption'] || '') : (winData.caption || '')));
     const bg = s.background ? rgbToHex(s.background) : 'FFFFFF';
     const formName = 'Form' + (isMain ? '' : ('' + i));
     const indent = isMain ? '\t' : '\t';
@@ -322,7 +313,14 @@ function generateWindowCode(i, winData, isMain, box) {
     for (let j = 0; j < children.length; j++) {
         const element = children[j];
         const componentDef = get_component_def(element);
-        if (!componentDef || componentDef.system) continue;
+        if (!hasRunnableComponent(componentDef)) {
+            if (componentDef || element.hasAttribute('data-name')) {
+                const type = componentDef?.name || 'Unknown component';
+                omitted.add(type);
+                unsupported += `\t// ${type}: not implemented; omitted from this build\n`;
+            }
+            continue;
+        }
 
         const componentName = element.getAttribute('data-name');
         const isButton = componentDef.name === 'Button';
@@ -353,8 +351,7 @@ function generateWindowCode(i, winData, isMain, box) {
 
             switch (ev.event) {
                 case 'click':
-                    hasMouse = true;
-                    btnCalls += `\t\t\tif (_click_id == ${btnId}) ${funcName}(mouse.x, mouse.y, mouse.lkm | (mouse.pkm << 1) | (mouse.mkm << 2));\n`;
+                    btnCalls += `\t\t\tif (_click_id == ${btnId}) ${funcName}(mouse.x, mouse.y, _click_buttons);\n`;
                     break;
                 case 'mousemove':
                 case 'mouseenter':
@@ -416,6 +413,7 @@ function generateWindowCode(i, winData, isMain, box) {
         code += 'void main()\n{\n';
         if (hasNative) code += '\tdword ks_box_before;\n';
         if (hasNativeKey) code += '\tdword _key_raw;\n';
+        if (btnCalls) code += '\tdword _click_buttons;\n';
         code += '/* KSTUDIO_MAIN_STARTUP */\n';
         code += startupCalls;
 
@@ -423,7 +421,7 @@ function generateWindowCode(i, winData, isMain, box) {
         code += `\t@SetEventMask(${evMask});\n`;
         code += '\tloop() switch(WaitEvent())\n\t{\n';
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, "${caption}", 0);\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${caption}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');
@@ -431,7 +429,7 @@ function generateWindowCode(i, winData, isMain, box) {
         code += `\t\tcase evButton:\n`;
         code += `\t\t\t_click_id = GetButtonID();\n`;
         code += `\t\t\tif (_click_id == 1) @ExitProcess();\n`;
-        if (btnCalls) code += `\t\t\tmouse.get();\n`;
+        if (btnCalls) code += `\t\t\tmouse.get();\n\t\t\t_click_buttons = mouse.lkm;\n\t\t\tif (mouse.pkm) _click_buttons |= 2;\n\t\t\tif (mouse.mkm) _click_buttons |= 4;\n`;
         code += btnCalls;
         code += `\t\t\tbreak;\n`;
         if (hasKey) {
@@ -458,12 +456,13 @@ function generateWindowCode(i, winData, isMain, box) {
         code += `\tdword _click_id, _key_ascii, _key_scancode;\n\n`;
         if (hasNative) code += '\tdword ks_box_before;\n';
         if (hasNativeKey) code += '\tdword _key_raw;\n';
+        if (btnCalls) code += '\tdword _click_buttons;\n';
         if (startupCalls) code += startupCalls.replace(/\t/g, '\t') + '\n';
         if (nativeInit) code += '\tif (!ks_box_missing) {\n' + nativeInit.replace(/^\t/gm, '\t\t') + '\t}\n';
         code += `\t@SetEventMask(${evMask});\n`;
         code += `\tloop() switch(WaitEvent())\n\t{\n`;
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, "${caption}", 0);\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${caption}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');
@@ -471,7 +470,7 @@ function generateWindowCode(i, winData, isMain, box) {
         code += `\t\tcase evButton:\n`;
         code += `\t\t\t_click_id = GetButtonID();\n`;
         code += `\t\t\tif (_click_id == 1) @ExitProcess();\n`;
-        if (btnCalls) code += `\t\t\tmouse.get();\n`;
+        if (btnCalls) code += `\t\t\tmouse.get();\n\t\t\t_click_buttons = mouse.lkm;\n\t\t\tif (mouse.pkm) _click_buttons |= 2;\n\t\t\tif (mouse.mkm) _click_buttons |= 4;\n`;
         code += btnCalls;
         code += `\t\t\tbreak;\n`;
         if (hasKey) {
@@ -498,7 +497,7 @@ function generateWindowCode(i, winData, isMain, box) {
     return {code, formName};
 }
 
-function generateCode() {
+function generateCode(omitted = new Set()) {
     save_window_state();
 
     let allForms = '';
@@ -518,7 +517,7 @@ function generateCode() {
 
         const isMain = (i === 0);
         const wName = win_name(data) || 'Window_' + (i + 1);
-        const gen = generateWindowCode(i, data, isMain, box);
+        const gen = generateWindowCode(i, data, isMain, box, omitted);
 
         if (!isMain) {
             allForms += `proc_info ${gen.formName};\n`;
@@ -552,7 +551,8 @@ function compile(mode) {
         set_text_stat_bar('C-- compiler must be on the same site.');
         return;
     }
-    const source = generateCode();
+    const omitted = new Set();
+    const source = generateCode(omitted);
     if (!source || new TextEncoder().encode(source).length > 128 * 1024) {
         set_text_stat_bar('C-- source must be 1–128 KiB.');
         return;
@@ -560,6 +560,9 @@ function compile(mode) {
     const id = crypto.randomUUID();
     const run = mode === 1;
     const modalStatus = document.getElementById('emulator-build-status');
+    const warning = document.getElementById('emulator-build-warning');
+    warning.hidden = !omitted.size;
+    warning.textContent = omitted.size ? 'Not included in this build: ' + [...omitted].join(', ') + '.' : '';
     const show = message => {
         modalStatus.hidden = !message;
         modalStatus.textContent = message;

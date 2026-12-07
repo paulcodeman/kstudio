@@ -46,17 +46,17 @@ const COMPONENTS = [
         icon: 'img/TBitBtn.png', group: 'Standard',
         defaultText: 'Button',
         tag: 'div',
-        events: ['click', 'dblclick'],
-        props: ['data-name', 'data-caption', 'color', 'data-align', 'left', 'top', 'width', 'height']
+        events: ['click'],
+        props: ['data-name', 'data-caption', 'color', 'left', 'top', 'width', 'height']
     },
     {
         name: 'Label', typeClass: 'gui-label', caption: 'Label',
         icon: 'img/TLabel.png', group: 'Standard',
         defaultText: 'Label',
-        events: ['click', 'dblclick'],
-        props: ['data-name', {
+        events: [],
+        props: ['data-name', 'data-caption', {
             key: 'color', label: 'Text Color', type: 'color', target: 'style'
-        }, 'data-align', 'left', 'top', 'width', 'height']
+        }, 'left', 'top']
     },
     {
         name: 'Edit', typeClass: 'gui-native-edit', caption: 'Edit Box',
@@ -99,7 +99,7 @@ const COMPONENTS = [
     {
         name: 'Shape', typeClass: 'gui-shape', caption: 'Shape',
         icon: 'img/TShape.png', group: 'Standard',
-        events: ['click', 'dblclick'],
+        events: [],
         props: ['data-name', 'color', 'left', 'top', 'width', 'height']
     },
     {
@@ -193,6 +193,14 @@ const COMPONENTS = [
         props: ['data-name']
     }
 ];
+
+// Only these components have an implementation in the C-- exporter.
+// Keep the full registry above for importing and editing existing projects.
+function hasRunnableComponent(def) {
+    return !!def && (def.native === true || RUNNABLE_PRIMITIVES.has(def.name));
+}
+
+const RUNNABLE_PRIMITIVES = new Set(['Button', 'Label', 'Shape']);
 
 const EVENTS = [
     {name: 'click', label: 'Click', icon: 'img/onclick.png'},
