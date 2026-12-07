@@ -122,45 +122,25 @@
     font-weight: 600;
     color: var(--color-text-muted, #6a6a80);
 }
-/* Design-time previews; exported C-- uses the native BoxLib controls. */
+/* These bounds are editable hit targets; the sibling canvas paints BoxLib. */
 .gui-native-edit, .gui-native-check, .gui-native-radio, .gui-native-progress, .gui-native-scroll {
     position: absolute;
     box-sizing: border-box;
     cursor: move;
     user-select: none;
-    font: 12px sans-serif;
-    color: #141414;
 }
-.gui-native-edit {
-    width: 140px; min-width: 24px; height: 22px;
-    background: white; border: 1px solid #8997aa; padding: 3px 4px; overflow: hidden;
+.gui-native-edit { width: 140px; min-width: 24px; height: 15px !important; }
+.gui-native-progress { width: 140px; height: 16px; min-width: 4px; min-height: 4px; }
+.gui-native-scroll { width: 140px; height: 16px; min-width: 32px; min-height: 12px; }
+.gui-native-scroll[data-orientation="vertical"] {
+    width: 16px; height: 105px; min-width: 12px; min-height: 32px;
 }
-.gui-native-edit::after, .gui-native-check::after { content: attr(data-caption); white-space: pre; }
-.gui-native-check {
-    height: 16px; display: flex; align-items: center; gap: 5px;
+.kstudio-boxlib-preview :is(.gui-native-edit,.gui-native-check,.gui-native-radio,.gui-native-progress,.gui-native-scroll) {
+    background: transparent !important;
 }
-.gui-native-check::before {
-    content: ''; width: 13px; height: 13px; box-sizing: border-box;
-    border: 1px solid #526178; background: white; text-align: center;
+#boxlib-preview {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
 }
-.gui-native-check[data-checked="1"]::before { content: '✓'; }
-.gui-native-radio { white-space: pre; line-height: 18px; }
-.gui-native-progress {
-    width: 140px; height: 16px; min-width: 4px; min-height: 4px;
-    border: 1px solid #526178;
-    background: #e8ebee;
-}
-.gui-native-progress::after, .gui-native-scroll::after {
-    content: attr(data-value) '%';
-    position: absolute; inset: 0; text-align: center; pointer-events: none;
-}
-.gui-native-progress::after {
-    background: linear-gradient(90deg, var(--native-fill, #2875c7) var(--native-value, 35%),
-        #e8ebee var(--native-value, 35%));
-}
-.gui-native-scroll {
-    width: 140px; height: 16px; min-width: 12px; min-height: 12px;
-    border: 1px solid #8997aa; background: #e8ebee;
-}
-.gui-native-scroll[data-orientation="vertical"] { width: 16px; height: 105px; }
-.gui-native-scroll[data-orientation="vertical"]::after { writing-mode: vertical-rl; }

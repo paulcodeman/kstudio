@@ -24,10 +24,15 @@ const path = require('node:path');
  await add('CheckBox',24,25);
  await p.locator('#prop_data-caption').fill('Готово');
  await p.locator('#prop_data-name').fill('Toggle');
+ await add('CheckBox',108,25);
+ await p.locator('#prop_data-caption').fill('Да');
+ await p.locator('#prop_data-checked').selectOption('1');
  await add('Edit',24,55);
  await p.locator('#prop_data-caption').fill('abc');
  await add('ProgressBar',24,90);
  await p.locator('#prop_data-value').fill('62');
+ await p.locator('#prop_width').fill('132');
+ await p.locator('#prop_color_color').fill('#a2388b');
  await add('ScrollBar',24,120);
  await p.locator('#prop_data-value').fill('30');
  await add('ScrollBar',195,36);
@@ -43,6 +48,7 @@ const path = require('node:path');
    document.querySelector('[data-name="ScrollBar_2"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 11;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
    document.querySelector('[data-name="ScrollBar_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 97;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
  });
+ assert.equal(await p.locator('#boxlib-preview').evaluate(el=>getComputedStyle(el).pointerEvents), 'none');
  await p.locator('#btn-code').click();
  const code=await p.locator('#view-code-text').inputValue();
  fs.writeFileSync(path.join(tmp,'generated.c'),code);
@@ -75,7 +81,7 @@ const path = require('node:path');
  const canvas=f.locator('.workspace-window-canvas').first();
  const packed=(...arr)=>{const a=Buffer.alloc(arr.length*4);arr.forEach((v,i)=>a.writeUInt32LE(v,i*4));return a};
  const at=(...args)=>{const loc=bytes.indexOf(packed(...args));assert.ok(loc>=36);return loc};
- const px=at(62,24,88,140,16,1,0,100);
+ const px=at(62,24,88,132,16,1,0,100,0xE8EBEE,0xA2388B,0x526178);
  const ck=at(24*65536+13,24*65536+13,5,0xFFFFFF,0x526178,0);
  const ed=at(140,24,56,0xFFFFFF,0x9CCAFF);
  const sb=at(24*65536+140,120*65536+16,14,2,120,20,30);
@@ -91,6 +97,42 @@ const path = require('node:path');
  assert.deepEqual(await runtime.evaluate(readState,coords),{
    libs:['/sys/lib/box_lib.obj'],progress:62,checked:false,scroll:30,vertical:40,text:'abc'
  });
+ // Compare the design canvas against the guest's framebuffer, excluding its
+ // window chrome. The editor overlay itself is transparent above the grid.
+ const png=(await canvas.screenshot({animations:'disabled'})).toString('base64');
+ const origin=await runtime.evaluate(()=>{
+   const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;
+   return [e.windowClientOffsetX,e.windowClientOffsetY];
+ });
+ const differences=await p.evaluate(async ({png,origin})=>{
+   const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'}));
+   const native=document.createElement('canvas');
+   native.width=bitmap.width; native.height=bitmap.height;
+   const source=native.getContext('2d'); source.drawImage(bitmap,0,0);
+   const overlay=document.querySelector('#boxlib-preview');
+   if (!globalThis.KosEmu?.gfx?.kolibriText || !overlay) throw new Error('Shared font or native preview missing');
+   const design=document.createElement('canvas');
+   design.width=overlay.width; design.height=overlay.height;
+   const target=design.getContext('2d');target.fillStyle='#fff';target.fillRect(0,0,design.width,design.height);
+   target.drawImage(overlay,0,0);
+   const components=[['checkbox',24,24,66,15],['checked',108,24,42,15],['edit',24,56,141,15],['progress',24,88,132,16],
+     ['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
+   return components.map(([name,x,y,w,h])=>{
+     const guest=source.getImageData(origin[0]+x,origin[1]+y,w,h).data;
+     const editor=target.getImageData(x,y,w,h).data;
+     let count=0; const examples=[];
+     for(let i=0;i<guest.length;i+=4){
+       if(guest[i]!==editor[i]||guest[i+1]!==editor[i+1]||guest[i+2]!==editor[i+2]){
+         count++;
+         if(examples.length<5)examples.push([x+(i/4)%w,y+Math.floor(i/4/w),...editor.slice(i,i+3),...guest.slice(i,i+3)]);
+       }
+     }
+     return {name,count,examples};
+   });
+ },{png,origin});
+ assert.deepEqual(differences.filter(e=>e.count),[],JSON.stringify(differences));
+ console.log('Pixel-perfect match against the guest:',differences.map(x=>x.name).join(', '));
+
 
  await canvas.click({position:{x:33,y:54}});
  await runtime.waitForFunction(({px,ck})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===83 && (e.readMem32(ck+28)&2)},coords,{timeout:3500});
@@ -114,6 +156,7 @@ const path = require('node:path');
 
  await p.locator('#btn-emulator').click();
  const saved=p.frameLocator('#emulator-host iframe');
+ await saved.locator('#fsRootStatus').filter({hasText:'builtin-kolibri-root'}).waitFor();
  await saved.locator('#fileInput').setInputFiles(out);
  await saved.locator('#runBtn').click();
  const manual=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-run')==='1');

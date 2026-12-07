@@ -131,19 +131,12 @@ function boxString(value) {
     return '"' + value.replace(/["\\]/g, c => '\\' + c).replace(/[\x00-\x1f\x7f]/g, ' ') + '"';
 }
 
-function boxNumber(value, fallback, min, max) {
-    const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-}
-
 function boxWidget(element, def, number, windowIndex, componentName, hasChange, box) {
     const name = /^[A-Za-z_][A-Za-z_0-9]*$/.test(componentName)
         ? 'ks_' + componentName : 'ks_control_' + windowIndex + '_' + number;
-    const clamp = (n, fallback, min = 0) => boxNumber(n, fallback, min, 32767);
-    const x = clamp(element.offsetLeft, 0), y = clamp(element.offsetTop, 0);
-    const w = clamp(element.offsetWidth, 140, 4), h = clamp(element.offsetHeight, 16, 4);
-    const value = boxNumber(element.getAttribute('data-value'), def.name === 'ProgressBar' ? 35 : 0, 0, 100);
-    const caption = element.getAttribute('data-caption') ?? (def.name === 'CheckBox' ? 'Check Box' : '');
+    const v = BOX_VISUAL;
+    const {x, y, w, h, caption, value, checked, labels, choice, vertical, arrow, fill} =
+        boxWidgetModel(element, def.name);
     const change = hasChange ? componentName + '_change();' : '';
     const api = name => {
         box.imports.add(name);
@@ -165,16 +158,16 @@ function boxWidget(element, def, number, windowIndex, componentName, hasChange, 
             box.data.push('dword ' + focus + ' = 0;');
         }
         // BoxLib may use one extra byte beyond the terminating zero.
-        const initial = Array.from(caption).slice(0, 255).join('');
-        box.data.push('char ' + name + '_text[257] = ' + boxString(initial) + ';');
-        declare('ks_box_edit', [Math.max(24, w), x, y, '0xFFFFFF', '0x9CCAFF',
-            '0x3268AD', '0x8997AA', 0, 255, '#' + name + '_text', '#' + focus,
+        const initial = caption;
+        box.data.push('char ' + name + '_text[' + (v.editLimit + 2) + '] = ' + boxString(initial) + ';');
+        declare('ks_box_edit', [w, x, y, v.white, '0x9CCAFF',
+            '0x3268AD', v.editBorder, v.ink, v.editLimit, '#' + name + '_text', '#' + focus,
             0, initial.length, initial.length, 0, 0, 0, 0, 0, 0, 0]);
         const keyUpdate = call('edit_box_key_safe', ', _key_raw');
         let key = '\t' + keyUpdate + '\n';
         if (hasChange) {
             const previous = name + '_previous';
-            box.data.push('char ' + previous + '[257];');
+            box.data.push('char ' + previous + '[' + (v.editLimit + 2) + '];');
             key = onChanged('strcpy(#' + previous + ', #' + name + '_text);', keyUpdate,
                 'strcmp(#' + previous + ', #' + name + '_text) != 0');
         }
@@ -182,54 +175,45 @@ function boxWidget(element, def, number, windowIndex, componentName, hasChange, 
     }
     if (def.name === 'CheckBox') {
         box.data.push('char ' + name + '_label[] = ' + boxString(caption) + ';');
-        const flags = element.getAttribute('data-checked') === '1' ? 10 : 8;
-        declare('ks_box_check', [x * 65536 + 13, y * 65536 + 13, 5, '0xFFFFFF',
-            '0x526178', 0, '#' + name + '_label', flags, 0]);
+        const flags = checked ? 10 : 8;
+        declare('ks_box_check', [x * 65536 + v.checkSize, y * 65536 + v.checkSize, v.checkMargin, v.white,
+            v.frame, v.ink, '#' + name + '_label', flags, 0]);
         return {init: '\t' + call('init_checkbox2') + '\n', draw: '\t' + call('check_box_draw2') + '\n',
             mouse: onChanged('ks_box_before = ' + name + '.flags;', call('check_box_mouse2'),
                 name + '.flags != ks_box_before')};
     }
     if (def.name === 'RadioGroup') {
-        const labels = (element.getAttribute('data-options') || '').split('|')
-            .map(label => Array.from(label.trim()).slice(0, 100).join('')).filter(Boolean).slice(0, 12);
-        if (!labels.length) labels.push('Option');
-        const index = boxNumber(element.getAttribute('data-value'), 1, 1, labels.length);
         const selection = name + '_selected';
         const chosen = name + '_choice';
         const options = name + '_options';
-        box.data.push('dword ' + selection + ';', 'dword ' + chosen + ' = ' + index + ';');
+        box.data.push('dword ' + selection + ';', 'dword ' + chosen + ' = ' + choice + ';');
         const items = labels.map((label, n) => {
             const item = name + '_option_' + (n + 1);
             const text = item + '_label';
             box.data.push('char ' + text + '[] = ' + boxString(label) + ';');
             box.types.add('ks_box_option');
-            box.data.push('ks_box_option ' + item + ' = {#' + selection + ', ' + x + ', ' + (y + n * 18) +
-                ', 4, 12, 0xFFFFFF, 0x526178, 0x80000000, #' + text + ', ' + label.length + ', 0};');
+            box.data.push('ks_box_option ' + item + ' = {#' + selection + ', ' + x + ', ' + (y + n * v.optionStep) +
+                ', ' + v.optionMargin + ', ' + v.optionSize + ', ' + v.white + ', ' + v.frame + ', 0x80000000, #' + text + ', ' + label.length + ', 0};');
             return '#' + item;
         });
         box.data.push('dword ' + options + '[] = {' + items.join(', ') + ', 0};');
         const draw = api('option_box_draw') + ' stdcall (#' + options + ');';
         const mouse = api('option_box_mouse') + ' stdcall (#' + options + ');';
         const indexLookup = items.map((item, n) => '\t\tif (' + selection + ' == ' + item + ') ' + chosen + ' = ' + (n + 1) + ';\n').join('');
-        return {init: '\t' + selection + ' = ' + items[index - 1] + ';\n',
+        return {init: '\t' + selection + ' = ' + items[choice - 1] + ';\n',
             draw: '\t' + draw + '\n',
             mouse: '\tks_box_before = ' + selection + ';\n\t' + mouse + '\n\tif (' + selection + ' != ks_box_before) {\n' +
                 indexLookup + '\t\t' + draw + '\n' + (change ? '\t\t' + change + '\n' : '') + '\t}\n'};
     }
     if (def.name === 'ProgressBar') {
-        const fill = element.style.backgroundColor ? rgbToHex(element.style.backgroundColor) : '2875C7';
-        declare('ks_box_progress', [value, x, y, w, h, 1, 0, 100, '0xE8EBEE', '0x' + fill, '0x526178']);
+        declare('ks_box_progress', [value, x, y, w, h, 1, 0, 100, v.track, fill, v.frame]);
         return {draw: '\t' + call('progressbar_draw') + '\n'};
     }
     if (def.name === 'ScrollBar') {
-        const vertical = element.getAttribute('data-orientation') === 'vertical';
         const axis = vertical ? 'v' : 'h';
-        const span = Math.max(32, vertical ? h : w);
-        const cross = Math.max(12, vertical ? w : h);
-        const arrow = Math.min(14, cross, Math.floor((span - 4) / 2));
         // Position has range 0..total-page (100 here).
-        declare('ks_box_scroll', [vertical ? cross : span, x, vertical ? span : cross, y,
-            arrow, 2, 120, 20, value, '0xE8EBEE', '0xBEC9DA', '0x526178', ...Array(15).fill(0)]);
+        declare('ks_box_scroll', [w, x, h, y, arrow, 2, v.scrollTotal, v.scrollPage, value,
+            v.track, v.scrollFill, v.frame, ...Array(15).fill(0)]);
         return {draw: '\t' + call('scrollbar_' + axis + '_draw') + '\n',
             mouse: onChanged('ks_box_before = ' + name + '.position;', call('scrollbar_' + axis + '_mouse'),
                 name + '.position != ks_box_before')};

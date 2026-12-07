@@ -52,7 +52,7 @@ function refresh_prop_input(key, val) {
 
 function RrefreshPOS(o) {
     const tmp = parseInt(o.offsetWidth);
-    refresh_prop_input('width', tmp - 2);
+    refresh_prop_input('width', get_component_def(o)?.native ? tmp : tmp - 2);
     refresh_prop_input('left', o.offsetLeft);
     const r = o.getBoundingClientRect();
     S.r_size.style.left = (r.left + r.width - S.r_size.offsetWidth / 2) + 'px';
@@ -538,22 +538,17 @@ function render_props(el) {
     update_events_tab_visibility();
 }
 
-function render_native_preview(element, def) {
-    if (def.name === 'ProgressBar' || def.name === 'ScrollBar') {
-        const n = parseInt(element.getAttribute('data-value'), 10);
-        const value = Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : (def.name === 'ProgressBar' ? 35 : 0);
-        element.style.setProperty('--native-value', value + '%');
-        if (def.name === 'ProgressBar' && element.style.backgroundColor) {
-            element.style.setProperty('--native-fill', element.style.backgroundColor);
-            // The color remains the configured fill; the pseudo-element displays the track.
-        }
-    }
-    if (def.name === 'RadioGroup') {
-        const labels = (element.getAttribute('data-options') || '').split('|')
-            .map(x => Array.from(x.trim()).slice(0, 100).join('')).filter(Boolean).slice(0, 12);
-        if (!labels.length) labels.push('Option');
-        const selected = Math.min(labels.length, Math.max(1, parseInt(element.getAttribute('data-value'), 10) || 1));
-        element.textContent = labels.map((label, i) => (i + 1 === selected ? '◉  ' : '○  ') + label).join('\n');
+function size_native_hit_target(element, def) {
+    const v = BOX_VISUAL;
+    if (def.name === 'CheckBox') {
+        const label = boxSingleLine(element.getAttribute('data-caption') || '');
+        element.style.width = (v.checkSize + (label ? v.checkMargin + Array.from(label).length * 6 : 0)) + 'px';
+        element.style.height = v.checkSize + 'px';
+    } else if (def.name === 'RadioGroup') {
+        const labels = boxRadioLabels(element);
+        element.style.width = (v.optionSize + v.optionMargin + Math.max(...labels.map(x => Array.from(x).length)) * 6) + 'px';
+        element.style.height = ((labels.length - 1) * v.optionStep + v.optionSize) + 'px';
+        element.textContent = '';
     }
 }
 
@@ -599,7 +594,7 @@ function apply_prop(input) {
     else if (target === 'innerText') el.innerText = val;
 
     const def = isComponent && get_component_def(el);
-    if (def?.native) render_native_preview(el, def);
+    if (def?.native) size_native_hit_target(el, def);
     update_component_tree();
 }
 
@@ -634,7 +629,7 @@ function past_gui_window(win, name_type) {
     if (comp.native) {
         element.setAttribute('data-component-type', comp.name);
         for (const [key, value] of Object.entries(comp.attrs)) element.setAttribute(key, value);
-        render_native_preview(element, comp);
+        size_native_hit_target(element, comp);
     }
     element.onmousedown = func_define_select;
     if (S.cmd_sensor) element.ontouchstart = element.onmousedown;
@@ -1631,7 +1626,7 @@ function set_element_defunc(window_object) {
             for (const [key, value] of Object.entries(def.attrs)) {
                 if (!child.hasAttribute(key)) child.setAttribute(key, value);
             }
-            render_native_preview(child, def);
+            size_native_hit_target(child, def);
         }
         child.onmousedown = func_define_select;
         child.oncontextmenu = function (e) {

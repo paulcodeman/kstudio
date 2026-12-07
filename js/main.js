@@ -21,6 +21,7 @@ function init() {
 
     S.win = document.getElementById('window-background');
     S.addwinelm = document.getElementById('window-canvas');
+    installBoxVisual(S.addwinelm);
     S.select_element_rect = document.getElementById('selection-rect');
     S.element_add_event = document.getElementById('btn-add-event');
     S.element_list = document.getElementById('event-menu');
