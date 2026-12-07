@@ -542,6 +542,14 @@ function generateCode(omitted = new Set()) {
     return result;
 }
 
+// One successful executable per editor tab, never written to browser storage.
+const CMM_KEX_MAX = 4 * 1024 * 1024;
+let recentCmmBuild = null;
+
+function isCmmBuffer(buffer) {
+    return buffer instanceof ArrayBuffer && buffer.byteLength >= 36 && buffer.byteLength <= CMM_KEX_MAX;
+}
+
 function compile(mode) {
     const dialog = document.getElementById('emulator-dialog');
     const host = document.getElementById('emulator-host');
@@ -569,6 +577,9 @@ function compile(mode) {
         if (message) set_text_stat_bar(message);
     };
     url.searchParams.set('kstudio-build', 'cmm');
+    const endpoint = url.href;
+    const cached = recentCmmBuild?.source === source && recentCmmBuild.endpoint === endpoint
+        ? recentCmmBuild : null;
     const frame = document.createElement('iframe');
     frame.title = 'KolibriOS Web Emulator';
     frame.setAttribute('sandbox', 'allow-scripts');
@@ -583,18 +594,26 @@ function compile(mode) {
     const onResult = event => {
         if (event.source !== frame.contentWindow || event.origin !== 'null') return;
         const data = event.data;
-        if (data?.type !== 'kstudio-cmm-result' || data.id !== id) return;
+        if (data?.id !== id) return;
+        if (data.type === 'kstudio-cmm-progress' && data.phase === 'compiling') {
+            show('Compiling C-- locally…');
+            return;
+        }
+        if (data.type !== 'kstudio-cmm-result') return;
         clean();
         if (data.ok !== true) {
             show('C-- error: ' + String(data.error || 'Build failed').slice(0, 2048));
             return;
         }
+        if (isCmmBuffer(data.buffer) && /^[0-9a-f]{64}$/.test(data.revision)) {
+            recentCmmBuild = {source, endpoint, buffer: data.buffer, revision: data.revision};
+        }
         if (run) {
             show('');
-            set_text_stat_bar('C-- build complete. Running app.kex.');
+            set_text_stat_bar(data.reused === true ? 'Running unchanged app.kex.' : 'C-- build complete. Running app.kex.');
             return;
         }
-        if (!(data.buffer instanceof ArrayBuffer) || !data.buffer.byteLength || data.buffer.byteLength > 4 * 1024 * 1024) {
+        if (!isCmmBuffer(data.buffer)) {
             show('C-- returned an invalid file.');
             return;
         }
@@ -617,9 +636,15 @@ function compile(mode) {
     addEventListener('message', onResult);
     dialog.addEventListener('close', clean, { once: true });
     frame.addEventListener('load', () => {
-        frame.contentWindow.postMessage({ type: 'kstudio-cmm-request', id, source, run }, '*');
+        const request = {type: 'kstudio-cmm-request', id, source, run};
+        if (cached) {
+            // Transfer a copy so a rejected revision or closed modal cannot detach the cached entry.
+            const copy = cached.buffer.slice(0);
+            request.reuse = {source: cached.source, revision: cached.revision, buffer: copy};
+            frame.contentWindow.postMessage(request, '*', [copy]);
+        } else frame.contentWindow.postMessage(request, '*');
     }, { once: true });
-    show('Compiling C-- locally…');
+    show(cached ? 'Starting unchanged build…' : 'Compiling C-- locally…');
     host.replaceChildren(frame);
     dialog.showModal();
 }
