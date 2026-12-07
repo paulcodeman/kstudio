@@ -281,7 +281,9 @@ function setupToolbar() {
         frame.title = 'KolibriOS Web Emulator';
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.referrerPolicy = 'no-referrer';
-        frame.src = document.getElementById('open-full-emulator').href;
+        const runUrl = new URL(document.getElementById('open-full-emulator').href);
+        runUrl.searchParams.set('kstudio-run', '1');
+        frame.src = runUrl.href;
         emulatorHost.replaceChildren(frame);
         emulatorDialog.showModal();
     };

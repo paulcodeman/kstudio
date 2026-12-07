@@ -59,12 +59,28 @@ const COMPONENTS = [
         }, 'data-align', 'left', 'top', 'width', 'height']
     },
     {
-        name: 'Edit', typeClass: '', caption: 'Edit Box',
-        icon: 'img/TEdit.png', group: 'Standard',
-        events: ['click', 'dblclick', 'change'],
-        props: ['data-name', {
-            key: 'data-caption', label: 'Text', type: 'text', target: 'attr'
-        }, 'color', 'left', 'top', 'width', 'height']
+        name: 'Edit', typeClass: 'gui-native-edit', caption: 'Edit Box',
+        icon: 'img/TEdit.png', group: 'Standard', native: true,
+        attrs: {'data-caption': ''}, events: ['change'],
+        props: ['data-name', 'data-caption', 'left', 'top', 'width']
+    },
+    {
+        name: 'CheckBox', typeClass: 'gui-native-check', caption: 'Check Box',
+        icon: '24/TCheckBox.bmp', group: 'Standard', native: true,
+        attrs: {'data-caption': 'Check Box', 'data-checked': '0'}, events: ['change'],
+        props: ['data-name', 'data-caption', {
+            key: 'data-checked', label: 'Initially checked', type: 'select', target: 'attr',
+            options: [{v: '0', l: 'No'}, {v: '1', l: 'Yes'}]
+        }, 'left', 'top']
+    },
+    {
+        name: 'RadioGroup', typeClass: 'gui-native-radio', caption: 'Radio Group',
+        icon: '24/TRadioGroup.bmp', group: 'Standard', native: true,
+        attrs: {'data-options': 'Option 1 | Option 2', 'data-value': '1'}, events: ['change'],
+        props: ['data-name',
+            {key: 'data-options', label: 'Options (use |)', type: 'text', target: 'attr'},
+            {key: 'data-value', label: 'Initial choice (1-based)', type: 'number', target: 'attr'},
+            'left', 'top']
     },
     {
         name: 'Memo', typeClass: '', caption: 'Memo',
@@ -87,12 +103,11 @@ const COMPONENTS = [
         props: ['data-name', 'color', 'left', 'top', 'width', 'height']
     },
     {
-        name: 'ProgressBar', typeClass: '', caption: 'Progress',
-        icon: 'img/TProgressBar.png', group: 'Standard',
-        events: ['click'],
-        props: ['data-name', {
-            key: 'color', label: 'Color', type: 'color', target: 'style'
-        }, 'left', 'top', 'width', 'height']
+        name: 'ProgressBar', typeClass: 'gui-native-progress', caption: 'Progress',
+        icon: 'img/TProgressBar.png', group: 'Standard', native: true,
+        attrs: {'data-value': '35'}, events: [],
+        props: ['data-name', {key: 'data-value', label: 'Initial value (%)', type: 'number', target: 'attr'},
+            'color', 'left', 'top', 'width', 'height']
     },
     {
         name: 'GroupBox', typeClass: 'gui-groupbox', caption: 'Group',
@@ -113,11 +128,12 @@ const COMPONENTS = [
         props: ['data-name', 'visible', 'enabled', 'left', 'top', 'width', 'height']
     },
     {
-        name: 'ScrollBar', typeClass: '', caption: 'ScrollBar',
-        icon: 'img/TScrollBar.png', group: 'Misc',
-        events: ['click', 'change'],
-        props: ['data-name', {
-            key: 'color', label: 'Color', type: 'color', target: 'style'
+        name: 'ScrollBar', typeClass: 'gui-native-scroll', caption: 'ScrollBar',
+        icon: 'img/TScrollBar.png', group: 'Misc', native: true,
+        attrs: {'data-value': '0', 'data-orientation': 'horizontal'}, events: ['change'],
+        props: ['data-name', {key: 'data-value', label: 'Initial position (%)', type: 'number', target: 'attr'}, {
+            key: 'data-orientation', label: 'Orientation', type: 'select', target: 'attr',
+            options: [{v: 'horizontal', l: 'Horizontal'}, {v: 'vertical', l: 'Vertical'}]
         }, 'left', 'top', 'width', 'height']
     },
     {

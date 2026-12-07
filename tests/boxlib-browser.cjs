@@ -1,0 +1,124 @@
+// Point at a locally served Pages artifact with both coordinated changes.
+const {chromium} = require(process.env.PW || 'playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME});const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'kstudio-boxlib-'));try{
+ const p=await b.newPage({viewport:{width:1280,height:840},acceptDownloads:true});
+ const url=new URL(process.argv[2] || 'http://127.0.0.1:8784/kstudio/');
+ const errors=[];
+ await p.route('**/*',r=>new URL(r.request().url()).origin!==url.origin?r.abort():r.continue());
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.goto(url.href);
+ // Empty projects must not import BoxLib.
+ await p.locator('#btn-code').click();
+ assert.doesNotMatch(await p.locator('#view-code-text').inputValue(),/box_lib/);
+ await p.locator('#btn-close-viewer').click();
+ await p.locator('#window-canvas').click({position:{x:200,y:160}});
+ await p.locator('#prop_data-caption').fill('BoxLib runtime');
+ const add=async(name,x,y)=>{
+   await p.locator('#properties-panel .element[data-name="'+name+'"]').click();
+   await p.locator('#window-canvas').click({position:{x,y}});
+ };
+ await add('CheckBox',24,25);
+ await p.locator('#prop_data-caption').fill('Готово');
+ await p.locator('#prop_data-name').fill('Toggle');
+ await add('Edit',24,55);
+ await p.locator('#prop_data-caption').fill('abc');
+ await add('ProgressBar',24,90);
+ await p.locator('#prop_data-value').fill('62');
+ await add('ScrollBar',24,120);
+ await p.locator('#prop_data-value').fill('30');
+ await add('ScrollBar',195,36);
+ await p.locator('#prop_data-orientation').selectOption('vertical');
+ await p.locator('#prop_data-value').fill('40');
+ await add('RadioGroup',210,157);
+ await p.locator('#prop_data-options').fill('Первый | Второй | Третий');
+ await p.locator('#prop_data-value').fill('1');
+ await p.evaluate(()=>{
+   document.querySelector('[data-name="Toggle"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 83;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
+   document.querySelector('[data-name="Edit_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 21;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
+   document.querySelector('[data-name="RadioGroup_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = ks_RadioGroup_1_choice * 10;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
+   document.querySelector('[data-name="ScrollBar_2"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 11;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
+   document.querySelector('[data-name="ScrollBar_1"]').setAttribute('data-event-change',encodeURIComponent('ks_ProgressBar_1.value = 97;\nks_progressbar_draw stdcall (#ks_ProgressBar_1);'));
+ });
+ await p.locator('#btn-code').click();
+ const code=await p.locator('#view-code-text').inputValue();
+ fs.writeFileSync(path.join(tmp,'generated.c'),code);
+ assert.match(code,/ks_box_check ks_Toggle/);
+ assert.match(code,/ks_progressbar_draw stdcall/);
+ await p.locator('#btn-close-viewer').click();
+ const project=p.waitForEvent('download');
+ await p.locator('#btn-export').click();
+ await (await project).saveAs(path.join(tmp,'native.kcm'));
+ await p.reload();
+ await p.locator('#import-input').setInputFiles(path.join(tmp,'native.kcm'));
+ await p.locator('#window-canvas [data-name="Toggle"][data-component-type="CheckBox"]').waitFor();
+ await p.locator('#btn-code').click();
+ assert.equal(await p.locator('#view-code-text').inputValue(),code);
+ await p.locator('#btn-close-viewer').click();
+ const dialog=p.locator('#emulator-dialog');
+ const downloaded=p.waitForEvent('download',{timeout:45000}).then(d=>({d}),()=>({}));
+ await p.locator('#btn-build').click();
+ const fail=dialog.locator('#emulator-build-status').filter({hasText:/C-- (error|build timed out)/}).waitFor({timeout:45000}).then(()=>({error:true}),()=>({}));
+ const result=await Promise.race([downloaded,fail]);
+ if(!result.d){console.log('compiler:',await dialog.locator('#emulator-build-status').textContent());throw new Error('No download')}
+ const out=path.join(tmp,'native-controls.kex');await result.d.saveAs(out);
+ const bytes=fs.readFileSync(out);assert.equal(bytes.subarray(0,8).toString(),'MENUET01');
+ await p.locator('#btn-run').click();
+ const f=p.frameLocator('#emulator-host iframe');
+ await f.locator('#runBtn').waitFor();
+ const runtime=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-build')==='cmm');
+ try { await runtime.waitForFunction(()=>window.__app?.sessionManager?.processes?.some(x=>x.emulator?.windowDefined&&x.emulator.windowTitle==='BoxLib runtime'),null,{timeout:21000}); }
+ catch(e) {console.log('status',await dialog.locator('#emulator-build-status').textContent());console.log('child',await runtime.evaluate(()=>document.querySelector('#log').textContent));throw e;}
+ const canvas=f.locator('.workspace-window-canvas').first();
+ const packed=(...arr)=>{const a=Buffer.alloc(arr.length*4);arr.forEach((v,i)=>a.writeUInt32LE(v,i*4));return a};
+ const at=(...args)=>{const loc=bytes.indexOf(packed(...args));assert.ok(loc>=36);return loc};
+ const px=at(62,24,88,140,16,1,0,100);
+ const ck=at(24*65536+13,24*65536+13,5,0xFFFFFF,0x526178,0);
+ const ed=at(140,24,56,0xFFFFFF,0x9CCAFF);
+ const sb=at(24*65536+140,120*65536+16,14,2,120,20,30);
+ const sbv=at(192*65536+16,40*65536+105,14,2,120,20,40);
+ const text=bytes.readUInt32LE(ed+36);
+ const coords={px,ck,sb,sbv,text,ed};
+ const readState=({px,ck,sb,sbv,text})=>{
+   const e=window.__app?.sessionManager?.processes?.find(p=>p.emulator?.windowTitle==='BoxLib runtime')?.emulator;
+   return e && {libs:[...e.loadedDllLibraries.keys()], progress:e.readMem32(px), checked:!!(e.readMem32(ck+28)&2),
+     scroll:e.readMem32(sb+24), vertical:e.readMem32(sbv+24), text:e.readCString(text,256)};
+ };
+ await runtime.waitForFunction(({px})=>window.__app?.sessionManager?.processes?.find(p=>p.emulator?.windowTitle==='BoxLib runtime')?.emulator?.readMem32(px)===62,coords);
+ assert.deepEqual(await runtime.evaluate(readState,coords),{
+   libs:['/sys/lib/box_lib.obj'],progress:62,checked:false,scroll:30,vertical:40,text:'abc'
+ });
+
+ await canvas.click({position:{x:33,y:54}});
+ await runtime.waitForFunction(({px,ck})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===83 && (e.readMem32(ck+28)&2)},coords,{timeout:3500});
+ await canvas.click({position:{x:55,y:86}});
+ await p.waitForTimeout(150);
+ await p.keyboard.press('End');
+ await p.keyboard.type('z',{delay:120});
+ await runtime.waitForFunction(({px,text})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===21 && e.readCString(text,256)==='abcz'},coords,{timeout:3500});
+ const bounds=await canvas.boundingBox();
+ await p.mouse.move(bounds.x+76,bounds.y+152);await p.mouse.down();
+ await p.mouse.move(bounds.x+130,bounds.y+152,{steps:10});await p.mouse.up();
+ await runtime.waitForFunction(({px,sb})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===97 && e.readMem32(sb+24)>30},coords,{timeout:3500});
+ await p.mouse.move(bounds.x+205,bounds.y+110);await p.mouse.down();
+ await p.mouse.move(bounds.x+205,bounds.y+142,{steps:10});await p.mouse.up();
+ await runtime.waitForFunction(({px,sbv})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===11 && e.readMem32(sbv+24)>40},coords,{timeout:3500});
+ console.log('After native click, typing and both scrollbars:',await runtime.evaluate(readState,coords));
+ await canvas.click({position:{x:217,y:202}});
+ await runtime.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===20,coords,{timeout:3500});
+ console.log('Second option selected; change handler received choice 2.');
+ await p.getByRole('button',{name:'Close',exact:true}).click();
+
+ await p.locator('#btn-emulator').click();
+ const saved=p.frameLocator('#emulator-host iframe');
+ await saved.locator('#fileInput').setInputFiles(out);
+ await saved.locator('#runBtn').click();
+ const manual=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-run')==='1');
+ await manual.waitForFunction(()=>window.__app?.sessionManager?.processes?.some(x=>x.emulator?.windowTitle==='BoxLib runtime' && x.emulator.loadedDllLibraries.has('/sys/lib/box_lib.obj')));
+ console.log('Downloaded KEX runs from the separate file picker.');
+ assert.deepEqual(errors,[]);
+ console.log('Built and ran',bytes.length);
+ }finally{await b.close();fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

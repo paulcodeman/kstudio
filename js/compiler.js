@@ -117,7 +117,156 @@ function generateDrawCode(element, componentName, btnId) {
     }
 }
 
-function generateWindowCode(i, winData, isMain) {
+// Layouts follow KolibriOS BoxLib and its C--/C_Layer examples. Imported
+// function pointers are resolved from the guest OS, never bundled in a KEX.
+const BOX_LAYOUTS = {
+    ks_box_edit: 'dword width, x, y, bg, selection, focusColor, border, ink, limit, text, focusLink, flags, size, pos, offset, cursorX, cursorY, shift, previousShift, height, charWidth;',
+    ks_box_check: 'dword xw, yh, margin, bg, border, ink, text, flags, textWidth;',
+    ks_box_option: 'dword selected; word x, y; dword margin, size, bg, border, ink, text, length, flags;',
+    ks_box_progress: 'dword value, x, y, width, height, style, minimum, maximum, bg, fill, border;',
+    ks_box_scroll: 'word width, x, height, y; dword arrow, style, total, page, position, bg, fill, border, redraw; word delta, delta2, redrawW, redrawX, redrawH, redrawY; dword mousePos, mousePos2, mouseKeys, runSize, position2, workSize, allRedraw, arrowOffset;'
+};
+
+function boxString(value) {
+    return '"' + value.replace(/["\\]/g, c => '\\' + c).replace(/[\x00-\x1f\x7f]/g, ' ') + '"';
+}
+
+function boxNumber(value, fallback, min, max) {
+    const n = parseInt(value, 10);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+function boxWidget(element, def, number, windowIndex, componentName, hasChange, box) {
+    const name = /^[A-Za-z_][A-Za-z_0-9]*$/.test(componentName)
+        ? 'ks_' + componentName : 'ks_control_' + windowIndex + '_' + number;
+    const clamp = (n, fallback, min = 0) => boxNumber(n, fallback, min, 32767);
+    const x = clamp(element.offsetLeft, 0), y = clamp(element.offsetTop, 0);
+    const w = clamp(element.offsetWidth, 140, 4), h = clamp(element.offsetHeight, 16, 4);
+    const value = boxNumber(element.getAttribute('data-value'), def.name === 'ProgressBar' ? 35 : 0, 0, 100);
+    const caption = element.getAttribute('data-caption') ?? (def.name === 'CheckBox' ? 'Check Box' : '');
+    const change = hasChange ? componentName + '_change();' : '';
+    const api = name => {
+        box.imports.add(name);
+        return 'ks_' + name;
+    };
+    const declare = (type, fields) => {
+        box.types.add(type);
+        box.data.push(type + ' ' + name + ' = {' + fields.join(', ') + '};');
+    };
+    const call = (fn, extra = '') => api(fn) + ' stdcall (#' + name + extra + ');';
+    const onChanged = (before, update, after) => !hasChange
+        ? '\t' + update + '\n'
+        : '\t' + before + '\n\t' + update + '\n\tif (' + after + ') ' + change + '\n';
+
+    if (def.name === 'Edit') {
+        const focus = 'ks_edit_focus_' + windowIndex;
+        if (!box.focus.has(focus)) {
+            box.focus.add(focus);
+            box.data.push('dword ' + focus + ' = 0;');
+        }
+        // BoxLib may use one extra byte beyond the terminating zero.
+        const initial = Array.from(caption).slice(0, 255).join('');
+        box.data.push('char ' + name + '_text[257] = ' + boxString(initial) + ';');
+        declare('ks_box_edit', [Math.max(24, w), x, y, '0xFFFFFF', '0x9CCAFF',
+            '0x3268AD', '0x8997AA', 0, 255, '#' + name + '_text', '#' + focus,
+            0, initial.length, initial.length, 0, 0, 0, 0, 0, 0, 0]);
+        const keyUpdate = call('edit_box_key_safe', ', _key_raw');
+        let key = '\t' + keyUpdate + '\n';
+        if (hasChange) {
+            const previous = name + '_previous';
+            box.data.push('char ' + previous + '[257];');
+            key = onChanged('strcpy(#' + previous + ', #' + name + '_text);', keyUpdate,
+                'strcmp(#' + previous + ', #' + name + '_text) != 0');
+        }
+        return {draw: '\t' + call('edit_box_draw') + '\n', mouse: '\t' + call('edit_box_mouse') + '\n', key};
+    }
+    if (def.name === 'CheckBox') {
+        box.data.push('char ' + name + '_label[] = ' + boxString(caption) + ';');
+        const flags = element.getAttribute('data-checked') === '1' ? 10 : 8;
+        declare('ks_box_check', [x * 65536 + 13, y * 65536 + 13, 5, '0xFFFFFF',
+            '0x526178', 0, '#' + name + '_label', flags, 0]);
+        return {init: '\t' + call('init_checkbox2') + '\n', draw: '\t' + call('check_box_draw2') + '\n',
+            mouse: onChanged('ks_box_before = ' + name + '.flags;', call('check_box_mouse2'),
+                name + '.flags != ks_box_before')};
+    }
+    if (def.name === 'RadioGroup') {
+        const labels = (element.getAttribute('data-options') || '').split('|')
+            .map(label => Array.from(label.trim()).slice(0, 100).join('')).filter(Boolean).slice(0, 12);
+        if (!labels.length) labels.push('Option');
+        const index = boxNumber(element.getAttribute('data-value'), 1, 1, labels.length);
+        const selection = name + '_selected';
+        const chosen = name + '_choice';
+        const options = name + '_options';
+        box.data.push('dword ' + selection + ';', 'dword ' + chosen + ' = ' + index + ';');
+        const items = labels.map((label, n) => {
+            const item = name + '_option_' + (n + 1);
+            const text = item + '_label';
+            box.data.push('char ' + text + '[] = ' + boxString(label) + ';');
+            box.types.add('ks_box_option');
+            box.data.push('ks_box_option ' + item + ' = {#' + selection + ', ' + x + ', ' + (y + n * 18) +
+                ', 4, 12, 0xFFFFFF, 0x526178, 0x80000000, #' + text + ', ' + label.length + ', 0};');
+            return '#' + item;
+        });
+        box.data.push('dword ' + options + '[] = {' + items.join(', ') + ', 0};');
+        const draw = api('option_box_draw') + ' stdcall (#' + options + ');';
+        const mouse = api('option_box_mouse') + ' stdcall (#' + options + ');';
+        const indexLookup = items.map((item, n) => '\t\tif (' + selection + ' == ' + item + ') ' + chosen + ' = ' + (n + 1) + ';\n').join('');
+        return {init: '\t' + selection + ' = ' + items[index - 1] + ';\n',
+            draw: '\t' + draw + '\n',
+            mouse: '\tks_box_before = ' + selection + ';\n\t' + mouse + '\n\tif (' + selection + ' != ks_box_before) {\n' +
+                indexLookup + '\t\t' + draw + '\n' + (change ? '\t\t' + change + '\n' : '') + '\t}\n'};
+    }
+    if (def.name === 'ProgressBar') {
+        const fill = element.style.backgroundColor ? rgbToHex(element.style.backgroundColor) : '2875C7';
+        declare('ks_box_progress', [value, x, y, w, h, 1, 0, 100, '0xE8EBEE', '0x' + fill, '0x526178']);
+        return {draw: '\t' + call('progressbar_draw') + '\n'};
+    }
+    if (def.name === 'ScrollBar') {
+        const vertical = element.getAttribute('data-orientation') === 'vertical';
+        const axis = vertical ? 'v' : 'h';
+        const span = Math.max(32, vertical ? h : w);
+        const cross = Math.max(12, vertical ? w : h);
+        const arrow = Math.min(14, cross, Math.floor((span - 4) / 2));
+        // Position has range 0..total-page (100 here).
+        declare('ks_box_scroll', [vertical ? cross : span, x, vertical ? span : cross, y,
+            arrow, 2, 120, 20, value, '0xE8EBEE', '0xBEC9DA', '0x526178', ...Array(15).fill(0)]);
+        return {draw: '\t' + call('scrollbar_' + axis + '_draw') + '\n',
+            mouse: onChanged('ks_box_before = ' + name + '.position;', call('scrollbar_' + axis + '_mouse'),
+                name + '.position != ks_box_before')};
+    }
+    return {};
+}
+
+function boxHeader(box) {
+    if (!box.imports.size) return '';
+    let code = '/* Native controls from the KolibriOS system volume. */\n';
+    for (const type of box.types) code += 'struct ' + type + ' { ' + BOX_LAYOUTS[type] + ' };\n';
+    code += box.data.join('\n') + '\n';
+    for (const name of box.imports) code += 'dword ks_' + name + ';\n';
+    code += 'dword ks_box_missing;\n';
+    code += `dword ks_box_symbol(dword table, label)
+{
+    while (DSDWORD[table]) {
+        if (strcmp(DSDWORD[table], label) == 0) return DSDWORD[table + 4];
+        table += 8;
+    }
+    return 0;
+}
+void ks_box_load()
+{
+    dword table = @LoadLibrary("/sys/lib/box_lib.obj");
+    ks_box_missing = 1;
+    if (!table) return;
+`;
+    for (const name of box.imports) {
+        code += '\tks_' + name + ' = ks_box_symbol(table, "' + name + '");\n';
+        code += '\tif (!ks_' + name + ') return;\n';
+    }
+    // These controls do not use BoxLib's allocator-dependent APIs.
+    return code + '\tks_box_missing = 0;\n}\n\n';
+}
+
+function generateWindowCode(i, winData, isMain, box) {
     const wName = win_name(winData) || 'Window_' + (i + 1);
     const s = winData.style || {};
     const winW = parseInt(s.width || '300') - 2;
@@ -136,6 +285,10 @@ function generateWindowCode(i, winData, isMain) {
     let startupCalls = '';
     let unsupported = '';
     let hasKey = false;
+    let hasNativeKey = false;
+    let hasNative = false;
+    let nativeInit = '';
+    let nativeDraw = '';
     let hasMouse = false;
     let btnId = 99;
 
@@ -191,9 +344,24 @@ function generateWindowCode(i, winData, isMain) {
         const isButton = componentDef.name === 'Button';
         if (isButton) btnId++;
 
-        drawCode += generateDrawCode(element, componentName, btnId);
-
         const events = collectEvents(element, componentName);
+        if (componentDef.native) {
+            hasNative = true;
+            const native = boxWidget(element, componentDef, j, i, componentName,
+                events.some(event => event.event === 'change'), box);
+            nativeInit += native.init || '';
+            nativeDraw += native.draw || '';
+            if (native.mouse) {
+                hasMouse = true;
+                mouseCalls += '\tif (!ks_box_missing) {\n' + native.mouse.replace(/^\t/gm, '\t\t') + '\t}\n';
+            }
+            if (native.key) {
+                hasKey = hasNativeKey = true;
+                keyCalls += '\tif (!ks_box_missing) {\n' + native.key.replace(/^\t/gm, '\t\t') + '\t}\n';
+            }
+        } else {
+            drawCode += generateDrawCode(element, componentName, btnId);
+        }
         for (const ev of events) {
             const funcName = ev.name + '_' + ev.event;
             const args = argsToString(ev.event);
@@ -229,6 +397,7 @@ function generateWindowCode(i, winData, isMain) {
                     unsupported += `\t// ${funcName}(): dblclick not supported in CMM\n`;
                     break;
                 case 'change':
+                    if (componentDef.native) break;
                     unsupported += `\t// ${funcName}(): change not directly supported\n`;
                     break;
                 case 'paint':
@@ -242,10 +411,15 @@ function generateWindowCode(i, winData, isMain) {
 
     let evMask = 'EVM_REDRAW + EVM_KEY + EVM_BUTTON';
     if (hasMouse) evMask += ' + EVM_MOUSE';
+    if (hasNative) evMask += ' + EVM_MOUSE_FILTER';
 
     let code = '';
     code += `void draw_${wName}()\n{\n\tsc.get();\n`;
     code += drawCode;
+    if (hasNative) {
+        code += '\tif (ks_box_missing) {\n\t\tWriteText(8, 8, 0x80, 0x990000, "/sys/lib/box_lib.obj missing or incompatible");\n\t} else {\n';
+        code += nativeDraw.replace(/^\t/gm, '\t\t') + '\t}\n';
+    }
     code += '}\n\n';
 
     code += eventFuncs;
@@ -256,8 +430,12 @@ function generateWindowCode(i, winData, isMain) {
 
     if (isMain) {
         code += 'void main()\n{\n';
+        if (hasNative) code += '\tdword ks_box_before;\n';
+        if (hasNativeKey) code += '\tdword _key_raw;\n';
+        code += '/* KSTUDIO_MAIN_STARTUP */\n';
         code += startupCalls;
 
+        if (nativeInit) code += '\tif (!ks_box_missing) {\n' + nativeInit.replace(/^\t/gm, '\t\t') + '\t}\n';
         code += `\t@SetEventMask(${evMask});\n`;
         code += '\tloop() switch(WaitEvent())\n\t{\n';
         code += `\t\tcase evReDraw:\n`;
@@ -274,9 +452,12 @@ function generateWindowCode(i, winData, isMain) {
         code += `\t\t\tbreak;\n`;
         if (hasKey) {
             code += `\t\tcase evKey:\n`;
-            code += `\t\t\t@GetKeyScancode();\n`;
-            code += `\t\t\t_key_ascii = AL;\n`;
-            code += `\t\t\t_key_scancode = AH;\n`;
+            if (hasNativeKey) code += '\t\t\t@GetKey();\n\t\t\t_key_raw = EAX;\n\t\t\t_key_ascii = _key_raw >> 8 & 255;\n\t\t\t_key_scancode = _key_raw >> 16 & 255;\n';
+            else {
+                code += `\t\t\t@GetKeyScancode();\n`;
+                code += `\t\t\t_key_ascii = AL;\n`;
+                code += `\t\t\t_key_scancode = AH;\n`;
+            }
             code += keyCalls.replace(/\t/g, '\t\t\t');
             code += `\t\t\tbreak;\n`;
         }
@@ -291,7 +472,10 @@ function generateWindowCode(i, winData, isMain) {
     } else {
         code += `void thread_${wName}()\n{\n`;
         code += `\tdword _click_id, _key_ascii, _key_scancode;\n\n`;
+        if (hasNative) code += '\tdword ks_box_before;\n';
+        if (hasNativeKey) code += '\tdword _key_raw;\n';
         if (startupCalls) code += startupCalls.replace(/\t/g, '\t') + '\n';
+        if (nativeInit) code += '\tif (!ks_box_missing) {\n' + nativeInit.replace(/^\t/gm, '\t\t') + '\t}\n';
         code += `\t@SetEventMask(${evMask});\n`;
         code += `\tloop() switch(WaitEvent())\n\t{\n`;
         code += `\t\tcase evReDraw:\n`;
@@ -308,9 +492,12 @@ function generateWindowCode(i, winData, isMain) {
         code += `\t\t\tbreak;\n`;
         if (hasKey) {
             code += `\t\tcase evKey:\n`;
-            code += `\t\t\t@GetKeyScancode();\n`;
-            code += `\t\t\t_key_ascii = AL;\n`;
-            code += `\t\t\t_key_scancode = AH;\n`;
+            if (hasNativeKey) code += '\t\t\t@GetKey();\n\t\t\t_key_raw = EAX;\n\t\t\t_key_ascii = _key_raw >> 8 & 255;\n\t\t\t_key_scancode = _key_raw >> 16 & 255;\n';
+            else {
+                code += `\t\t\t@GetKeyScancode();\n`;
+                code += `\t\t\t_key_ascii = AL;\n`;
+                code += `\t\t\t_key_scancode = AH;\n`;
+            }
             code += keyCalls.replace(/\t/g, '\t\t\t');
             code += `\t\t\tbreak;\n`;
         }
@@ -333,6 +520,7 @@ function generateCode() {
     let allForms = '';
     let threadCalls = '';
     let result = '';
+    const box = {imports: new Set(), types: new Set(), focus: new Set(), data: []};
 
     const windowCount = S.count_stack;
     const savedIndex = S.current_win_index;
@@ -346,7 +534,7 @@ function generateCode() {
 
         const isMain = (i === 0);
         const wName = win_name(data) || 'Window_' + (i + 1);
-        const gen = generateWindowCode(i, data, isMain);
+        const gen = generateWindowCode(i, data, isMain, box);
 
         if (!isMain) {
             allForms += `proc_info ${gen.formName};\n`;
@@ -357,16 +545,10 @@ function generateCode() {
 
     let header = `#define MEMSIZE 4096*10\n\n#include "gui.h"\n\nproc_info Form;\n`;
     if (allForms) header += allForms;
+    header += boxHeader(box);
 
-    const mainIdx = result.indexOf('void main()');
-    if (mainIdx >= 0 && threadCalls) {
-        const braceIdx = result.indexOf('{\n', mainIdx);
-        if (braceIdx > 0) {
-            const before = result.slice(0, braceIdx + 2);
-            const after = result.slice(braceIdx + 2);
-            result = before + threadCalls + '\n' + after;
-        }
-    }
+    result = result.replace('/* KSTUDIO_MAIN_STARTUP */\n', () =>
+        (box.imports.size ? '\tks_box_load();\n' : '') + threadCalls);
 
     header += 'dword _click_id, _key_ascii, _key_scancode;\n\n';
     result = header + result;

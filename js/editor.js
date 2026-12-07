@@ -25,6 +25,8 @@ function event_attr_name(name) {
 
 function get_component_def(el) {
     if (!el) return null;
+    const type = el.getAttribute('data-component-type');
+    if (type) return getComponentDef(type) || null;
     const dataName = el.getAttribute('data-name');
     if (!dataName) return null;
     for (let i = 0; i < COMPONENTS.length; i++) {
@@ -536,6 +538,25 @@ function render_props(el) {
     update_events_tab_visibility();
 }
 
+function render_native_preview(element, def) {
+    if (def.name === 'ProgressBar' || def.name === 'ScrollBar') {
+        const n = parseInt(element.getAttribute('data-value'), 10);
+        const value = Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : (def.name === 'ProgressBar' ? 35 : 0);
+        element.style.setProperty('--native-value', value + '%');
+        if (def.name === 'ProgressBar' && element.style.backgroundColor) {
+            element.style.setProperty('--native-fill', element.style.backgroundColor);
+            // The color remains the configured fill; the pseudo-element displays the track.
+        }
+    }
+    if (def.name === 'RadioGroup') {
+        const labels = (element.getAttribute('data-options') || '').split('|')
+            .map(x => Array.from(x.trim()).slice(0, 100).join('')).filter(Boolean).slice(0, 12);
+        if (!labels.length) labels.push('Option');
+        const selected = Math.min(labels.length, Math.max(1, parseInt(element.getAttribute('data-value'), 10) || 1));
+        element.textContent = labels.map((label, i) => (i + 1 === selected ? '◉  ' : '○  ') + label).join('\n');
+    }
+}
+
 function apply_prop(input) {
     const key = input.getAttribute('data-prop-key');
     const target = input.getAttribute('data-prop-target');
@@ -557,7 +578,15 @@ function apply_prop(input) {
         }
     }
 
-    if (target === 'attr') el.setAttribute(key, val);
+    if (target === 'attr') {
+        el.setAttribute(key, val);
+        if (key === 'data-orientation' && get_component_def(el)?.name === 'ScrollBar') {
+            el.style.width = '';
+            el.style.height = '';
+            refresh_prop_input('width', el.offsetWidth);
+            refresh_prop_input('height', el.offsetHeight);
+        }
+    }
     else if (target === 'style') {
         if (key === 'color') {
             if (isComponent && (el.className === 'gui-label' || el.className === 'label_element_gui')) el.style.color = val;
@@ -569,6 +598,8 @@ function apply_prop(input) {
     } else if (target === 'src') el.src = val;
     else if (target === 'innerText') el.innerText = val;
 
+    const def = isComponent && get_component_def(el);
+    if (def?.native) render_native_preview(el, def);
     update_component_tree();
 }
 
@@ -600,6 +631,11 @@ function past_gui_window(win, name_type) {
     if (S.count_element_add[name_type] === undefined) S.count_element_add[name_type] = 0;
     const name = name_type + '_' + (++S.count_element_add[name_type]);
     element.setAttribute('data-name', name);
+    if (comp.native) {
+        element.setAttribute('data-component-type', comp.name);
+        for (const [key, value] of Object.entries(comp.attrs)) element.setAttribute(key, value);
+        render_native_preview(element, comp);
+    }
     element.onmousedown = func_define_select;
     if (S.cmd_sensor) element.ontouchstart = element.onmousedown;
     element.oncontextmenu = function (e) {
@@ -1588,6 +1624,15 @@ function set_element_defunc(window_object) {
     for (let i = 0; i < list.length; i++) {
         const child = list[i];
         if (child.nodeType !== 1) continue;
+        const def = get_component_def(child);
+        if (def?.native) {
+            child.setAttribute('data-component-type', def.name);
+            child.classList.add(def.typeClass);
+            for (const [key, value] of Object.entries(def.attrs)) {
+                if (!child.hasAttribute(key)) child.setAttribute(key, value);
+            }
+            render_native_preview(child, def);
+        }
         child.onmousedown = func_define_select;
         child.oncontextmenu = function (e) {
             show_component_context_menu(e, this);
