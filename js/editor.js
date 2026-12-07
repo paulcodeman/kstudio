@@ -360,8 +360,12 @@ function get_props_for_element(el) {
 
 function get_prop_value(el, prop) {
     if (prop.key === 'color') {
-        if (get_component_def(el)?.name === 'Shape') return getComputedStyle(el).backgroundColor;
-        if ((el.className === 'gui-label' || el.className === 'label_element_gui') && el.style.color) return el.style.color;
+        const type = get_component_def(el)?.name;
+        if (type === 'Shape') return getComputedStyle(el).backgroundColor;
+        if (type === 'Button' || type === 'Label') {
+            const colors = primitiveWidgetModel(el, type);
+            return '#' + colorHex(type === 'Label' ? colors.ink : colors.fill);
+        }
         return el.style.background || '#ffffff';
     }
     let val = '';

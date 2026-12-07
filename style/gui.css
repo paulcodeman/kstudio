@@ -136,8 +136,8 @@
 .gui-native-scroll[data-orientation="vertical"] {
     width: 16px; height: 105px; min-width: 12px; min-height: 32px;
 }
-.kstudio-boxlib-preview :is(.gui-native-edit,.gui-native-check,.gui-native-radio,.gui-native-progress,.gui-native-scroll) {
-    background: transparent !important;
+.kstudio-boxlib-preview :is(.gui-button,.gui-label,.gui-shape,.gui-native-edit,.gui-native-check,.gui-native-radio,.gui-native-progress,.gui-native-scroll) {
+    opacity: 0;
 }
 #boxlib-preview {
     position: absolute;

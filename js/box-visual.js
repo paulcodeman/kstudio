@@ -12,6 +12,10 @@ const BOX_VISUAL = {
     scrollTotal: 120, scrollPage: 20
 };
 
+const KSTUDIO_RUN_SKIN = {
+    light: 0xf2efec, dark: 0xc5bdb9, innerLight: 0xfcf9f6, innerDark: 0xbbb3af, button: 0x7887a6
+};
+
 function boxNumber(value, fallback, min, max) {
     const n = parseInt(value, 10);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -55,31 +59,76 @@ function boxWidgetModel(element, type) {
     return {type, x, y, w, h, caption, value, checked, vertical, labels, choice, arrow, fill};
 }
 
+function primitiveWidgetModel(element, type) {
+    const source = element.getAttribute('data-caption') ?? element.textContent ?? '';
+    const bg = type === 'Shape' ? getComputedStyle(element).backgroundColor :
+        element.style.backgroundColor || '#CCCCCC';
+    return {
+        type, x: element.offsetLeft, y: element.offsetTop,
+        w: element.offsetWidth || 50, h: element.offsetHeight || 25,
+        caption: boxSingleLine(source),
+        fill: parseInt(rgbToHex(bg), 16),
+        ink: type === 'Label' ? parseInt(rgbToHex(element.style.color || '#000000'), 16) : 0
+    };
+}
+
+function colorHex(color) {
+    return color.toString(16).padStart(6, '0').toUpperCase();
+}
+
 function paintBoxWidget(ctx, m) {
     const v = BOX_VISUAL;
     const {x, y, w, h} = m;
-    const css = color => '#' + color.toString(16).padStart(6, '0');
+    const css = color => '#' + colorHex(color);
     const rect = (X, Y, W, H, color) => {
         if (W <= 0 || H <= 0) return;
         ctx.fillStyle = css(color);
         ctx.fillRect(X, Y, W, H);
     };
-    const text = (X, Y, label) => {
+    const text = (X, Y, label, mode = 0, ink = v.ink) => {
         if (!label) return;
         const font = globalThis.KosEmu?.gfx?.kolibriText;
         if (font) {
-            ctx.fillStyle = css(v.ink);
+            ctx.fillStyle = css(ink);
+            // Syscall 4 reads CP866 bytes; mode 1 maps them to Unicode glyph indices.
+            const bytes = Uint8Array.from(label, ch => font.encodeCp866CodePoint(ch.codePointAt(0)) || 63);
             font.drawKolibriText({setPixel(px, py) { ctx.fillRect(px, py, 1, 1); }},
-                X, Y, v.ink, font.getTextInfoFromString(label, 0), 1);
+                X, Y, ink, font.getTextInfo(bytes, false, bytes.length, mode), 1);
         } else {
             // Standalone editor still shows the widget shapes without Pages assets.
-            ctx.fillStyle = css(v.ink);
-            ctx.font = '9px monospace';
+            ctx.fillStyle = css(ink);
+            ctx.font = mode ? '16px monospace' : '9px monospace';
             ctx.textBaseline = 'top';
             ctx.fillText(label, X, Y);
         }
     };
-    if (m.type === 'Edit') {
+    if (m.type === 'Shape') {
+        rect(x, y, w, h, m.fill);
+    } else if (m.type === 'Label') {
+        text(x, y, m.caption, 0, m.ink);
+    } else if (m.type === 'Button') {
+        // Unpressed bevel and default system colors of the bundled Run skin.
+        const {light, dark, innerLight, innerDark, button} = KSTUDIO_RUN_SKIN;
+        rect(x, y, w, h, m.fill || button);
+        rect(x, y, w, 1, light);
+        rect(x, y, 1, h, light);
+        rect(x + w - 1, y, 1, h, dark);
+        rect(x, y + h - 1, w, 1, dark);
+        if (w > 3 && h > 3) {
+            rect(x + 1, y + 1, w - 2, 1, innerLight);
+            rect(x + 1, y + 1, 1, h - 2, innerLight);
+            rect(x + w - 2, y + 1, 1, h - 2, innerDark);
+            rect(x + 1, y + h - 2, w - 2, 1, innerDark);
+        }
+        // Equivalent to DrawCaptButton in the pinned C-- toolchain.
+        const centerX = x + Math.floor((w - Array.from(m.caption).length * 8) / 2) + 1;
+        const centerY = y + Math.floor(h / 2) - 6;
+        const scale = byte => Math.floor(byte * 230 / 255);
+        const shadow = (scale(m.fill >> 16 & 255) << 16) |
+            (scale(m.fill >> 8 & 255) << 8) | scale(m.fill & 255);
+        text(centerX + 1, centerY + 1, m.caption, 1, shadow);
+        text(centerX, centerY, m.caption, 1, m.ink);
+    } else if (m.type === 'Edit') {
         // BoxLib uses inclusive line endpoints: logical width + 1 pixels.
         rect(x, y, w + 1, h, v.editBorder);
         rect(x + 1, y + 1, w - 1, h - 2, v.white);
@@ -145,10 +194,14 @@ function installBoxVisual(canvasRoot) {
             if (preview.width !== width) preview.width = width;
             if (preview.height !== height) preview.height = height;
             ctx.clearRect(0, 0, width, height);
+            const native = [];
             for (const element of canvasRoot.children) {
                 const def = get_component_def(element);
-                if (def?.native) paintBoxWidget(ctx, boxWidgetModel(element, def.name));
+                if (def?.native) native.push(boxWidgetModel(element, def.name));
+                else if (hasRunnableComponent(def)) paintBoxWidget(ctx, primitiveWidgetModel(element, def.name));
             }
+            // The generated redraw calls BoxLib after the basic controls.
+            for (const widget of native) paintBoxWidget(ctx, widget);
         });
     };
     const updates = new MutationObserver(schedule);

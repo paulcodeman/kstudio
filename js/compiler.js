@@ -85,15 +85,11 @@ function generateDrawCode(element, componentName, btnId) {
     const componentDef = get_component_def(element);
     if (!componentDef || componentDef.system) return '';
 
-    const x = parseInt(element.offsetLeft) || 0;
-    const y = parseInt(element.offsetTop) || 0;
-    const w = parseInt(element.offsetWidth) || 50;
-    const h = parseInt(element.offsetHeight) || 25;
-    const caption = boxString(boxSingleLine(element.getAttribute('data-caption') ?? element.textContent ?? ''));
-    const bgColor = componentDef.name === 'Shape' ? getComputedStyle(element).backgroundColor :
-        element.style.background || '#CCCCCC';
-    const hexColor = rgbToHex(bgColor);
-    const textColor = componentDef.name === 'Label' ? rgbToHex(element.style.color || '#000000') : '000000';
+    const m = primitiveWidgetModel(element, componentDef.name);
+    const {x, y, w, h} = m;
+    const caption = boxString(m.caption);
+    const hexColor = colorHex(m.fill);
+    const textColor = colorHex(m.ink);
 
     switch (componentDef.name) {
         case 'Button':
@@ -412,6 +408,7 @@ function generateWindowCode(i, winData, isMain, box, omitted) {
     if (isMain) {
         code += 'void main()\n{\n';
         if (hasNative) code += '\tdword ks_box_before;\n';
+        code += '\tdword _win_outer_h;\n';
         if (hasNativeKey) code += '\tdword _key_raw;\n';
         if (btnCalls) code += '\tdword _click_buttons;\n';
         code += '/* KSTUDIO_MAIN_STARTUP */\n';
@@ -421,7 +418,9 @@ function generateWindowCode(i, winData, isMain, box, omitted) {
         code += `\t@SetEventMask(${evMask});\n`;
         code += '\tloop() switch(WaitEvent())\n\t{\n';
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${caption}, 0);\n`;
+        // The editor stores client dimensions, while syscall 0 takes frame dimensions.
+        code += `\t\t\t_win_outer_h = @GetSkinHeight();\n\t\t\t_win_outer_h += ${winH + 4};\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW + 8}, _win_outer_h, 0x34, 0x${bg}, ${caption}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');
@@ -455,6 +454,7 @@ function generateWindowCode(i, winData, isMain, box, omitted) {
         code += `void thread_${wName}()\n{\n`;
         code += `\tdword _click_id, _key_ascii, _key_scancode;\n\n`;
         if (hasNative) code += '\tdword ks_box_before;\n';
+        code += '\tdword _win_outer_h;\n';
         if (hasNativeKey) code += '\tdword _key_raw;\n';
         if (btnCalls) code += '\tdword _click_buttons;\n';
         if (startupCalls) code += startupCalls.replace(/\t/g, '\t') + '\n';
@@ -462,7 +462,9 @@ function generateWindowCode(i, winData, isMain, box, omitted) {
         code += `\t@SetEventMask(${evMask});\n`;
         code += `\tloop() switch(WaitEvent())\n\t{\n`;
         code += `\t\tcase evReDraw:\n`;
-        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW}, ${winH}, 0x34, 0x${bg}, ${caption}, 0);\n`;
+        // The editor stores client dimensions, while syscall 0 takes frame dimensions.
+        code += `\t\t\t_win_outer_h = @GetSkinHeight();\n\t\t\t_win_outer_h += ${winH + 4};\n`;
+        code += `\t\t\tDefineAndDrawWindow(100, 50, ${winW + 8}, _win_outer_h, 0x34, 0x${bg}, ${caption}, 0);\n`;
         code += `\t\t\tGetProcessInfo(#${formName}, SelfInfo);\n`;
         code += `\t\t\tdraw_${wName}();\n`;
         if (paintCalls) code += paintCalls.replace(/\t/g, '\t\t\t');

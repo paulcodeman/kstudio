@@ -68,10 +68,19 @@ const path = require('node:path');
  await p.locator('#prop_data-caption').fill('ПриветКолибри');
  await p.locator('#prop_width').fill('40');
  await add('Button',218,52);
- await p.locator('#prop_data-caption').fill('Run "A"');
+ assert.equal(await p.locator('#prop_color_hex').inputValue(),'#CCCCCC');
+ await p.locator('#prop_data-caption').fill('Старт "А"');
+ await p.locator('#prop_width').fill('81');
+ await p.locator('#prop_height').fill('29');
+ await p.locator('#prop_color_color').fill('#8160be');
  await p.locator('#prop_data-name').fill('StartAction');
  await add('Label',216,101);
  await p.locator('#prop_data-caption').fill('Готово: тест');
+ assert.equal(await p.locator('#prop_color_hex').inputValue(),'#000000');
+ await p.locator('#prop_color_color').fill('#146b42');
+ // The original screenshot showed this strip clipped at the bottom of Run.
+ await add('ScrollBar',24,204);
+ await p.locator('#prop_data-value').fill('58');
  await add('RadioGroup',210,157);
  await p.locator('#prop_data-options').fill('Первый | Второй | Третий');
  await p.locator('#prop_data-value').fill('1');
@@ -92,8 +101,9 @@ const path = require('node:path');
  assert.match(code,/DrawBar\(104, 152, 40, 40, 0xCCCCCC/);
  assert.match(code,/DrawBar\(24, 168, 64, 28, 0x186BA4/);
  assert.match(code,/ks_box_check ks_Toggle/);
- assert.ok(code.includes('Run \\"A\\"'));
- assert.match(code,/WriteText\([^\n]+"Готово: тест"/);
+ assert.ok(code.includes('Старт \\"А\\"'));
+ assert.match(code,/DrawCaptButton\(216, 56, 81, 29, 100, 0x8160BE/);
+ assert.match(code,/WriteText\(216, 104, 0x80, 0x146B42, "Готово: тест"/);
  assert.match(code,/StartAction_click\(/);
  assert.match(code,/ks_progressbar_draw stdcall/);
  await p.locator('#btn-close-viewer').click();
@@ -162,8 +172,10 @@ const path = require('node:path');
    const {width,height,buffer8}=e.surface;
    let raw='';
    for(let i=0;i<buffer8.length;i+=8192) raw+=String.fromCharCode(...buffer8.subarray(i,i+8192));
-   return {x,y,width,height,rgba:btoa(raw)};
+   return {x,y,width,height,skin:e.skinHeight,rgba:btoa(raw)};
  });
+ const editorClient=await p.locator('#window-canvas').evaluate(e=>[e.clientWidth,e.clientHeight]);
+ assert.deepEqual([guest.width-9,guest.height-guest.skin-5],editorClient);
  const differences=await p.evaluate(async ({guest,shapeCapture})=>{
    const native=document.createElement('canvas');
    native.width=guest.width; native.height=guest.height;
@@ -182,7 +194,8 @@ const path = require('node:path');
      shapeRegions.push([name,x,y,w,h]);
    }
    const components=[['legacy Memo strip',4,4,180,16],...shapeRegions,['checkbox',24,24,66,15],['checked',108,24,42,15],['edit',24,56,141,15],['progress',24,88,132,16],
-     ['long Latin edit',24,144,41,15],['long Cyrillic edit',160,144,41,15],['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
+     ['long Latin edit',24,144,41,15],['long Cyrillic edit',160,144,41,15],['button',216,56,81,29],['label',216,104,72,9],
+     ['bottom scrollbar',24,204,140,16],['horizontal',24,120,140,16],['vertical',192,40,16,105],['radio',208,160,63,38]];
    return components.map(([name,x,y,w,h])=>{
      const rendered=source.getImageData(guest.x+x,guest.y+y,w,h).data;
      const editor=target.getImageData(x,y,w,h).data;
@@ -230,7 +243,9 @@ const path = require('node:path');
  await saved.locator('#runBtn').click();
  const manual=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-run')==='1');
  await manual.waitForFunction(()=>window.__app?.sessionManager?.processes?.some(x=>x.emulator?.windowTitle==='BoxLib runtime' && x.emulator.loadedDllLibraries.has('/sys/lib/box_lib.obj')));
- console.log('Downloaded KEX runs from the separate file picker.');
+ await saved.locator('.workspace-window-canvas').first().click({position:{x:242,y:91}});
+ await manual.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===49,coords,{timeout:3500});
+ console.log('Downloaded KEX runs from the separate file picker and dispatches Button Click.');
  assert.deepEqual(errors,[]);
  console.log('Built and ran',bytes.length);
  }finally{await b.close();fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
