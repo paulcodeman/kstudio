@@ -46,6 +46,9 @@
         <button aria-label="Build executable (F10)" class="btn btn-build" id="btn-build" title="Build .kex (F10)">
             <i class="fa-solid fa-download"></i> <span>Build</span>
         </button>
+        <button type="button" class="btn" id="btn-emulator" aria-haspopup="dialog">
+            <i aria-hidden="true" class="fa-solid fa-desktop"></i> <span>Run .kex</span>
+        </button>
         <button aria-label="View generated code (F12)" class="btn btn-code" id="btn-code"
                 title="View Generated Code (F12)">
             <i class="fa-solid fa-code"></i> <span>Code</span>
@@ -203,6 +206,17 @@
         <button class="btn" id="btn-close-viewer">Close</button>
     </div>
 </div>
+
+<dialog id="emulator-dialog" class="emulator-dialog" aria-labelledby="emulator-dialog-title">
+    <div class="emulator-header">
+        <h2 id="emulator-dialog-title">KolibriOS Web Emulator</h2>
+        <a id="open-full-emulator" href="https://paulcodeman.github.io/kolibrios-web-emulator/apps.html"
+           target="_blank" rel="noopener noreferrer">Open separately</a>
+        <form method="dialog"><button class="btn" autofocus>Close</button></form>
+    </div>
+    <p>Open a compiled .kex file in the emulator below. The file stays in your browser.</p>
+    <div id="emulator-host"></div>
+</dialog>
 
 <template id="event-menu-item-template">
     <div class="event-menu-item" role="menuitem" tabindex="-1">

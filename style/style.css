@@ -1009,3 +1009,23 @@ body {
     background: var(--color-primary-bg);
     border-color: var(--color-primary);
 }
+/* The shared runtime opens only on request; closing it stops the guest. */
+.emulator-dialog {
+    box-sizing: border-box;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    width: min(1120px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 14px;
+}
+.emulator-dialog::backdrop { background: rgb(0 0 0 / 56%); }
+.emulator-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.emulator-header h2 { font-size: 1.1rem; margin-right: auto; }
+#emulator-host iframe {
+    display: block;
+    width: 100%;
+    height: min(70dvh, 720px);
+    border: 0;
+}
