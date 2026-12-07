@@ -31,3 +31,13 @@
 Первичные примеры ABI: [C-- BoxLib](https://github.com/KolibriOS/kolibrios/blob/f5fa7aae3063f80ddea413a828118c36403032bc/programs/cmm/lib/obj/box_lib.h), [CtrlDemo](https://github.com/KolibriOS/kolibrios/blob/f5fa7aae3063f80ddea413a828118c36403032bc/programs/develop/libraries/box_lib/asm/ctrldemo.asm), [реализация BoxLib](https://github.com/KolibriOS/kolibrios/tree/f5fa7aae3063f80ddea413a828118c36403032bc/programs/develop/libraries/box_lib).
 
 Браузерный регрессионный тест (локально запущенная сборка Pages, Playwright и Chromium): `node tests/boxlib-browser.cjs http://127.0.0.1:8784/kstudio/`.
+
+### Native KolibriOS skins
+
+On the GitHub Pages build, **KolibriOS skin** changes the editor's window
+frame, title bar and native button borders. **Run** and **Run .kex** start
+the emulator with that exact skin from KolibriOS. This preview setting
+does not change project coordinates or get embedded in the exported
+project or executable. Explicit form/control colors and the existing
+BoxLib color parameters stay intact. The editor grid and selection
+handles are design aids and are not part of the application.

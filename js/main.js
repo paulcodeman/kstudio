@@ -285,6 +285,7 @@ function setupToolbar() {
         frame.referrerPolicy = 'no-referrer';
         const runUrl = new URL(document.getElementById('open-full-emulator').href);
         runUrl.searchParams.set('kstudio-run', '1');
+        applyKStudioSkinToRunUrl(runUrl);
         frame.src = runUrl.href;
         emulatorHost.replaceChildren(frame);
         emulatorDialog.showModal();

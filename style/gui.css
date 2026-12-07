@@ -145,3 +145,12 @@
     top: 0;
     pointer-events: none;
 }
+
+#kolibri-skin-control[hidden], #kolibri-window-frame[hidden] { display: none; }
+#kolibri-skin { max-width: 13em; }
+#kolibri-window-frame {
+    position: absolute;
+    left: -4px;
+    pointer-events: none;
+}
+.canvas-container { padding-top: var(--kolibri-frame-top, 0); }

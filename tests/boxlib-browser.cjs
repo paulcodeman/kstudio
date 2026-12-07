@@ -8,6 +8,7 @@ const path = require('node:path');
  const p=await b.newPage({viewport:{width:1280,height:840},acceptDownloads:true});
  const url=new URL(process.argv[2] || 'http://127.0.0.1:8784/kstudio/');
  const errors=[];
+ const theme = process.env.KSTUDIO_TEST_SKIN || '';
  await p.route('**/*',r=>new URL(r.request().url()).origin!==url.origin?r.abort():r.continue());
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(url.href);
@@ -131,6 +132,23 @@ const path = require('node:path');
    shapeCapture.push([name,...measured.rect,measured.color]);
  }
  const dialog=p.locator('#emulator-dialog');
+ const picker=p.locator('#kolibri-skin');
+ const themeRuntime=process.env.KSTUDIO_TEST_SKIN !== undefined;
+ let expectedSkin;
+ if (themeRuntime) {
+   await picker.waitFor();
+   assert.equal(await picker.locator('option').count(),76);
+   if (theme) await picker.selectOption({label:theme});
+   const expectedShape=await p.evaluate(()=>({
+     height:kstudioTheme.height,
+     border:kstudioTheme.colors.workLight,
+     name:kstudioTheme.fileName
+   }));
+   expectedSkin=expectedShape;
+   await p.locator('#btn-code').click();
+   assert.equal(await p.locator('#view-code-text').inputValue(),code,'Skin must not change generated source');
+   await p.locator('#btn-close-viewer').click();
+ }
  const downloaded=p.waitForEvent('download',{timeout:45000}).then(d=>({d}),()=>({}));
  await p.locator('#btn-build').click();
  const fail=dialog.locator('#emulator-build-status').filter({hasText:/C-- (error|build timed out)/}).waitFor({timeout:45000}).then(()=>({error:true}),()=>({}));
@@ -167,15 +185,46 @@ const path = require('node:path');
  // Compare the design canvas against the guest's framebuffer, excluding its
  // window chrome. The editor overlay itself is transparent above the grid.
  const guest=await runtime.evaluate(()=>{
-   const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;
+   const proc=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime');
+   const e=proc.emulator;
    const {x,y}=e.applyWindowOffset(0,0);
    const {width,height,buffer8}=e.surface;
    let raw='';
    for(let i=0;i<buffer8.length;i+=8192) raw+=String.fromCharCode(...buffer8.subarray(i,i+8192));
-   return {x,y,width,height,skin:e.skinHeight,rgba:btoa(raw)};
+   proc.renderChrome();
+   const chrome=proc.chromeSurface;
+   let frame='';
+   for (let i=0;i<chrome.imageData.data.length;i+=8192) {
+     frame+=String.fromCharCode(...chrome.imageData.data.subarray(i,i+8192));
+   }
+   return {x,y,width,height,skin:e.skinHeight,rgba:btoa(raw),frame:btoa(frame),
+     actualBorder:e.getUiColor(12,0),path:e.skinPath};
  });
  const editorClient=await p.locator('#window-canvas').evaluate(e=>[e.clientWidth,e.clientHeight]);
  assert.deepEqual([guest.width-9,guest.height-guest.skin-5],editorClient);
+ if (themeRuntime) {
+   assert.equal(guest.skin,expectedSkin.height);
+   assert.equal(guest.actualBorder,expectedSkin.border);
+   assert.match(guest.path,theme ? /kstudio[.]skn/i : /default[.]skn/i);
+   const preview=await p.locator('#kolibri-window-frame').evaluate(c=>{
+     const src=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+     let raw='';
+     for(let i=0;i<src.length;i+=8192)raw+=String.fromCharCode(...src.subarray(i,i+8192));
+     return {w:c.width,h:c.height,data:btoa(raw)};
+   });
+   assert.deepEqual([preview.w,preview.h],[guest.width,guest.height],'Outer dimensions of the native frame');
+   // Chromium RGB reads back zeros where canvas alpha is zero; guest's chrome does likewise.
+   if(preview.data!==guest.frame) {
+     const a=Buffer.from(preview.data,'base64'),b=Buffer.from(guest.frame,'base64');
+     const diffs=[]; let count=0;
+     for(let i=0;i<a.length;i+=4) if(!a.subarray(i,i+4).equals(b.subarray(i,i+4))) {
+       count++;
+       if(diffs.length<8)diffs.push([i/4%preview.w,Math.floor(i/4/preview.w),[...a.subarray(i,i+4)],[...b.subarray(i,i+4)]]);
+     }
+     assert.fail(JSON.stringify({theme,count,diffs}));
+   }
+   console.log('Native chrome matches:', expectedSkin.name, guest.skin, 'px');
+ }
  const differences=await p.evaluate(async ({guest,shapeCapture})=>{
    const native=document.createElement('canvas');
    native.width=guest.width; native.height=guest.height;
@@ -213,25 +262,26 @@ const path = require('node:path');
  console.log('Pixel-perfect match against the guest:',differences.map(x=>x.name).join(', '));
 
 
- await canvas.click({position:{x:33,y:54}});
+ const dy=guest.skin-24;
+ await canvas.click({position:{x:33,y:54+dy}});
  await runtime.waitForFunction(({px,ck})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===83 && (e.readMem32(ck+28)&2)},coords,{timeout:3500});
- await canvas.click({position:{x:55,y:86}});
+ await canvas.click({position:{x:55,y:86+dy}});
  await p.waitForTimeout(150);
  await p.keyboard.press('End');
  await p.keyboard.type('z',{delay:120});
  await runtime.waitForFunction(({px,text})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===21 && e.readCString(text,256)==='abcz'},coords,{timeout:3500});
  const bounds=await canvas.boundingBox();
- await p.mouse.move(bounds.x+76,bounds.y+152);await p.mouse.down();
- await p.mouse.move(bounds.x+130,bounds.y+152,{steps:10});await p.mouse.up();
+ await p.mouse.move(bounds.x+76,bounds.y+152+dy);await p.mouse.down();
+ await p.mouse.move(bounds.x+130,bounds.y+152+dy,{steps:10});await p.mouse.up();
  await runtime.waitForFunction(({px,sb})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===97 && e.readMem32(sb+24)>30},coords,{timeout:3500});
- await p.mouse.move(bounds.x+205,bounds.y+110);await p.mouse.down();
- await p.mouse.move(bounds.x+205,bounds.y+142,{steps:10});await p.mouse.up();
+ await p.mouse.move(bounds.x+205,bounds.y+110+dy);await p.mouse.down();
+ await p.mouse.move(bounds.x+205,bounds.y+142+dy,{steps:10});await p.mouse.up();
  await runtime.waitForFunction(({px,sbv})=>{const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;return e.readMem32(px)===11 && e.readMem32(sbv+24)>40},coords,{timeout:3500});
  console.log('After native click, typing and both scrollbars:',await runtime.evaluate(readState,coords));
- await canvas.click({position:{x:217,y:202}});
+ await canvas.click({position:{x:217,y:202+dy}});
  await runtime.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===20,coords,{timeout:3500});
  console.log('Second option selected; change handler received choice 2.');
- await canvas.click({position:{x:242,y:91}});
+ await canvas.click({position:{x:242,y:91+dy}});
  await runtime.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===49,coords,{timeout:3500});
  console.log('Renamed button with custom caption dispatched its Click handler.');
  await p.getByRole('button',{name:'Close',exact:true}).click();
@@ -243,7 +293,14 @@ const path = require('node:path');
  await saved.locator('#runBtn').click();
  const manual=p.frames().find(x=>new URL(x.url(),url).searchParams.get('kstudio-run')==='1');
  await manual.waitForFunction(()=>window.__app?.sessionManager?.processes?.some(x=>x.emulator?.windowTitle==='BoxLib runtime' && x.emulator.loadedDllLibraries.has('/sys/lib/box_lib.obj')));
- await saved.locator('.workspace-window-canvas').first().click({position:{x:242,y:91}});
+ if (themeRuntime) {
+   const manualSkin=await manual.evaluate(()=>{
+     const e=window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator;
+     return [e.skinHeight,e.getUiColor(12,0),e.skinPath];
+   });
+   assert.deepEqual(manualSkin,[guest.skin,guest.actualBorder,guest.path], 'Run .kex uses the same theme as Run');
+ }
+ await saved.locator('.workspace-window-canvas').first().click({position:{x:242,y:91+dy}});
  await manual.waitForFunction(({px})=>window.__app.sessionManager.processes.find(p=>p.emulator?.windowTitle==='BoxLib runtime').emulator.readMem32(px)===49,coords,{timeout:3500});
  console.log('Downloaded KEX runs from the separate file picker and dispatches Button Click.');
  assert.deepEqual(errors,[]);

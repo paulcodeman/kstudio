@@ -571,6 +571,7 @@ function compile(mode) {
         if (message) set_text_stat_bar(message);
     };
     url.searchParams.set('kstudio-build', 'cmm');
+    applyKStudioSkinToRunUrl(url);
     const frame = document.createElement('iframe');
     frame.title = 'KolibriOS Web Emulator';
     frame.setAttribute('sandbox', 'allow-scripts');

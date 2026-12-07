@@ -12,9 +12,59 @@ const BOX_VISUAL = {
     scrollTotal: 120, scrollPage: 20
 };
 
-const KSTUDIO_RUN_SKIN = {
+const STANDALONE_RUN_SKIN = {
     light: 0xf2efec, dark: 0xc5bdb9, innerLight: 0xfcf9f6, innerDark: 0xbbb3af, button: 0x7887a6
 };
+
+// The skin is a session preview, not part of project coordinates, source or KEX.
+let kstudioTheme = null;
+
+function applyKStudioSkinToRunUrl(url) {
+    const id = document.getElementById('kolibri-skin')?.value;
+    if (id) url.searchParams.set('kstudio-skin', id);
+}
+
+function installKStudioSkinSelector(repaint) {
+    const engine = globalThis.KosEmu?.gfx?.kolibriSkin;
+    const catalog = globalThis.KosEmu?.assets?.kstudioSkins;
+    if (!engine || !Array.isArray(catalog)) return;
+    const select = document.getElementById('kolibri-skin');
+    if (!select) return;
+    const defaultSkin = engine.getDefaultSkin();
+    kstudioTheme = defaultSkin;
+    catalog.forEach((item, index) => select.add(new Option(item.name, String(index))));
+    select.parentElement.hidden = false;
+    select.addEventListener('change', () => {
+        const item = select.value === '' ? null : catalog[Number(select.value)];
+        try {
+            kstudioTheme = item ? engine.parseSkinBuffer(
+                Uint8Array.from(atob(item.base64), ch => ch.charCodeAt(0)), item.name + '.skn') : defaultSkin;
+        } catch (_error) {
+            select.value = '';
+            kstudioTheme = defaultSkin;
+            document.getElementById('status-compiler').textContent = 'Could not load this KolibriOS skin.';
+        }
+        repaint();
+    });
+}
+
+function paintKStudioWindowFrame(frame, ctx, client, width, height) {
+    if (!kstudioTheme) return;
+    const skin = kstudioTheme;
+    // Syscall 0 adds one pixel to the requested outer width and height.
+    const outerW = width + 9, outerH = height + skin.height + 5;
+    frame.style.top = -skin.height + 'px';
+    if (frame.width !== outerW) frame.width = outerW;
+    if (frame.height !== outerH) frame.height = outerH;
+    ctx.clearRect(0, 0, outerW, outerH);
+    const fillRect = (x, y, w, h, color) => {
+        ctx.fillStyle = '#' + colorHex(color);
+        ctx.fillRect(x, y, w, h);
+    };
+    globalThis.KosEmu.gfx.kolibriSkin.renderSkinChrome({
+        fillRect, setPixel(x, y, color) { fillRect(x, y, 1, 1, color); }
+    }, skin, client.parentElement.getAttribute('data-caption') || '', outerW, outerH, true);
+}
 
 function boxNumber(value, fallback, min, max) {
     const n = parseInt(value, 10);
@@ -107,18 +157,26 @@ function paintBoxWidget(ctx, m) {
     } else if (m.type === 'Label') {
         text(x, y, m.caption, 0, m.ink);
     } else if (m.type === 'Button') {
-        // Unpressed bevel and default system colors of the bundled Run skin.
-        const {light, dark, innerLight, innerDark, button} = KSTUDIO_RUN_SKIN;
-        rect(x, y, w, h, m.fill || button);
-        rect(x, y, w, 1, light);
-        rect(x, y, 1, h, light);
-        rect(x + w - 1, y, 1, h, dark);
-        rect(x, y + h - 1, w, 1, dark);
-        if (w > 3 && h > 3) {
-            rect(x + 1, y + 1, w - 2, 1, innerLight);
-            rect(x + 1, y + 1, 1, h - 2, innerLight);
-            rect(x + w - 2, y + 1, 1, h - 2, innerDark);
-            rect(x + 1, y + h - 2, w - 2, 1, innerDark);
+        if (kstudioTheme) {
+            const bytes = kstudioTheme.colorTableBytes;
+            const colors = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            globalThis.KosEmu.gfx.kolibriSkin.paintSystemButton(rect, (offset, fallback) =>
+                offset + 4 <= colors.byteLength ? colors.getUint32(offset, true) & 0xffffff : fallback,
+                1, x, y, w, h, m.fill);
+        } else {
+            // Unpressed bevel and default system colors of the bundled Run skin.
+            const {light, dark, innerLight, innerDark, button} = STANDALONE_RUN_SKIN;
+            rect(x, y, w, h, m.fill || button);
+            rect(x, y, w, 1, light);
+            rect(x, y, 1, h, light);
+            rect(x + w - 1, y, 1, h, dark);
+            rect(x, y + h - 1, w, 1, dark);
+            if (w > 3 && h > 3) {
+                rect(x + 1, y + 1, w - 2, 1, innerLight);
+                rect(x + 1, y + 1, 1, h - 2, innerLight);
+                rect(x + w - 2, y + 1, 1, h - 2, innerDark);
+                rect(x + 1, y + h - 2, w - 2, 1, innerDark);
+            }
         }
         // Equivalent to DrawCaptButton in the pinned C-- toolchain.
         const centerX = x + Math.floor((w - Array.from(m.caption).length * 8) / 2) + 1;
@@ -182,7 +240,12 @@ function installBoxVisual(canvasRoot) {
     if (!ctx) return;
     preview.id = 'boxlib-preview';
     preview.setAttribute('aria-hidden', 'true');
-    canvasRoot.after(preview);
+    const frame = document.createElement('canvas');
+    const frameContext = frame.getContext('2d');
+    frame.id = 'kolibri-window-frame';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.hidden = true;
+    canvasRoot.after(preview, frame);
     canvasRoot.classList.add('kstudio-boxlib-preview');
     let pending = false;
     const schedule = () => {
@@ -202,12 +265,20 @@ function installBoxVisual(canvasRoot) {
             }
             // The generated redraw calls BoxLib after the basic controls.
             for (const widget of native) paintBoxWidget(ctx, widget);
+            if (frameContext && kstudioTheme) {
+                frame.hidden = false;
+                const container = canvasRoot.closest('.canvas-container');
+                if (container) container.style.setProperty('--kolibri-frame-top', Math.max(0, kstudioTheme.height - 18) + 'px');
+                paintKStudioWindowFrame(frame, frameContext, canvasRoot, width, height);
+            }
         });
     };
     const updates = new MutationObserver(schedule);
     updates.observe(canvasRoot, {childList:true, subtree:true, attributes:true,
         attributeFilter:['style','class','data-name','data-component-type','data-caption',
           'data-checked','data-options','data-value','data-orientation']});
+    updates.observe(canvasRoot.parentElement, {attributes:true, attributeFilter:['data-caption']});
+    installKStudioSkinSelector(schedule);
     const sizing = new ResizeObserver(schedule);
     sizing.observe(canvasRoot);
     schedule();
