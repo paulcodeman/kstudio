@@ -30,7 +30,7 @@
 
 Первичные примеры ABI: [C-- BoxLib](https://github.com/KolibriOS/kolibrios/blob/f5fa7aae3063f80ddea413a828118c36403032bc/programs/cmm/lib/obj/box_lib.h), [CtrlDemo](https://github.com/KolibriOS/kolibrios/blob/f5fa7aae3063f80ddea413a828118c36403032bc/programs/develop/libraries/box_lib/asm/ctrldemo.asm), [реализация BoxLib](https://github.com/KolibriOS/kolibrios/tree/f5fa7aae3063f80ddea413a828118c36403032bc/programs/develop/libraries/box_lib).
 
-Браузерный регрессионный тест (локально запущенная сборка Pages, Playwright и Chromium): `node tests/boxlib-browser.cjs http://127.0.0.1:8784/kstudio/`.
+Браузерный регрессионный тест (локально запущенная сборка Pages, Playwright и Chromium): `node tests/boxlib-browser.cjs http://127.0.0.1:8784/kstudio/`. История окон и экспорт: `node tests/window-history-browser.cjs http://127.0.0.1:8784/kstudio/`.
 
 ### Native KolibriOS skins
 

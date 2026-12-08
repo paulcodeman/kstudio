@@ -1534,13 +1534,7 @@ function clone_window_data() {
 
 function push_undo_state() {
     if (S._undo_lock) return;
-    S.undo_stack.push({
-        html: S.addwinelm.innerHTML,
-        select_name: S.select_element ? S.select_element.getAttribute('data-name') : null,
-        win_index: S.current_win_index,
-        window_data: clone_window_data(),
-        count_stack: S.count_stack
-    });
+    S.undo_stack.push(capture_current_state());
     if (S.undo_stack.length > 50) S.undo_stack.shift();
     S.redo_stack = [];
 }
@@ -1549,17 +1543,19 @@ function apply_undo_state(state) {
     S.window_data = JSON.parse(JSON.stringify(state.window_data));
     S.count_stack = state.count_stack;
     S.current_win_index = state.win_index;
-    S.addwinelm.innerHTML = state.html || '';
+    S.GLOBAL_INIT_ELEMENT = state.init_elements.slice();
+    S.GLOBAL_INIT_COUNT = S.GLOBAL_INIT_ELEMENT.length;
+    const winData = S.window_data[S.current_win_index];
+    S.addwinelm.innerHTML = winData?.html || '';
     set_element_defunc(S.addwinelm);
     if (S.win) {
-        const winData = S.window_data[state.win_index];
         for (let i = S.win.attributes.length - 1; i >= 0; i--) {
             const a = S.win.attributes[i];
             if (a.name.indexOf('data') === 0) S.win.removeAttribute(a.name);
         }
         if (winData) {
             for (const key in winData.attrs) {
-                if (winData.attrs[key]) S.win.setAttribute(key, winData.attrs[key]);
+                S.win.setAttribute(key, winData.attrs[key]);
             }
             const s = winData.style || {};
             S.win.style.width = s.width || '300px';
@@ -1592,12 +1588,14 @@ function apply_undo_state(state) {
 }
 
 function capture_current_state() {
+    // Resize and property edits live on the canvas until the active window is saved.
+    save_window_state();
     return {
-        html: S.addwinelm.innerHTML,
         select_name: S.select_element ? S.select_element.getAttribute('data-name') : null,
         win_index: S.current_win_index,
         window_data: clone_window_data(),
-        count_stack: S.count_stack
+        count_stack: S.count_stack,
+        init_elements: S.GLOBAL_INIT_ELEMENT.slice()
     };
 }
 
